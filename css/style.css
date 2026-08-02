@@ -1,261 +1,308 @@
 /* ============================================================
-   LRC 编辑器 — Vox × Medium × Apple 极简设计系统
-   近黑底 + 珊瑚色强调(Vox)· 衬线正文/编辑感(Medium)· 毛玻璃与精修动效(Apple)
-   支持跟随系统切换深 / 浅色主题
+   iLRC — 极简专业 LRC 歌词编辑器
+   设计语言：Apple HIG × Vox 珊瑚橙强调色 × 毛玻璃分层
+   兼容：桌面 / iPhone / iPad（iOS Safari 全系）
    ============================================================ */
 
-* {
+/* ===== Reset & Box Model ===== */
+*, *::before, *::after {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
+/* ===== Design Tokens — Dark (Default) ===== */
 :root {
   color-scheme: dark;
 
-  /* —— 色彩(暗色) —— */
-  --bg: #0b0b0d;
-  --bg-raised: #151518;
-  --bg-hover: #1e1e23;
-  --bg-input: #101013;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text: #f5f3ef;
-  --text-secondary: rgba(245, 243, 239, 0.7);
-  --text-muted: rgba(245, 243, 239, 0.42);
-  --accent: #ff7a45;                       /* Vox 珊瑚橙 */
-  --accent-hover: #ff9063;
-  --accent-contrast: #fff;
-  --danger: #ff6b6b;
-  --danger-soft: rgba(255, 107, 107, 0.14);
-  --overlay: rgba(0, 0, 0, 0.5);
+  /* Surface */
+  --bg:           #0c0c0f;
+  --bg-raised:    #141417;
+  --bg-float:     #1a1a1f;
+  --bg-hover:     rgba(255,255,255,0.06);
+  --bg-input:     rgba(255,255,255,0.05);
 
-  /* —— 阴影 / 辉光 / 焦点环 —— */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.55);
-  --glow: 0 0 14px rgba(255, 122, 69, 0.4);
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 32%, transparent);
+  /* Border */
+  --border:       rgba(255,255,255,0.08);
+  --border-mid:   rgba(255,255,255,0.12);
+  --border-strong:rgba(255,255,255,0.18);
 
-  /* —— 波形(供 JS 读取) —— */
-  --wave-color: rgba(255, 255, 255, 0.16);
+  /* Text */
+  --text:         #f0ede8;
+  --text-sub:     rgba(240,237,232,0.65);
+  --text-muted:   rgba(240,237,232,0.38);
+
+  /* Accent — Vox Coral */
+  --accent:       #ff7a45;
+  --accent-h:     #ff9264;        /* hover */
+  --accent-soft:  rgba(255,122,69,0.14);
+  --accent-glow:  rgba(255,122,69,0.35);
+  --on-accent:    #fff;
+
+  /* Danger */
+  --danger:       #ff6b6b;
+  --danger-soft:  rgba(255,107,107,0.14);
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(0,0,0,0.22);
+  --shadow-sm: 0 2px 8px rgba(0,0,0,0.32);
+  --shadow-md: 0 8px 28px rgba(0,0,0,0.42);
+  --shadow-lg: 0 20px 60px rgba(0,0,0,0.58);
+  --glow:      0 0 16px var(--accent-glow);
+
+  /* Focus */
+  --focus-ring: 0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent);
+
+  /* Waveform (read by JS) */
+  --wave-color:    rgba(255,255,255,0.14);
   --wave-progress: #ff7a45;
-  --wave-cursor: #ff7a45;
+  --wave-cursor:   #ff7a45;
 
-  /* —— 字体 —— */
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
-    "PingFang SC", "Noto Sans SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  /* Typography */
+  --font-ui:    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+                "PingFang SC", "Noto Sans SC", "Microsoft YaHei", Roboto,
+                "Helvetica Neue", Arial, sans-serif;
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
-    "Times New Roman", "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono",
-    "Fira Code", "Roboto Mono", Consolas, monospace;
+                "Songti SC", "Noto Serif SC", serif;
+  --font-mono:  ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code",
+                "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+
+  /* Layout */
+  --toolbar-h:   52px;
+  --infobar-h:   30px;
+  --meta-h:      52px;
+  --radius-sm:   8px;
+  --radius-md:   12px;
+  --radius-lg:   20px;
+  --radius-pill: 999px;
 }
 
+/* ===== Design Tokens — Light ===== */
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
 
-    --bg: #f7f6f4;
-    --bg-raised: #ffffff;
-    --bg-hover: #efeeeb;
-    --bg-input: #ffffff;
-    --border: rgba(0, 0, 0, 0.08);
-    --border-strong: rgba(0, 0, 0, 0.14);
-    --text: #1d1c1a;
-    --text-secondary: rgba(29, 28, 26, 0.66);
-    --text-muted: rgba(29, 28, 26, 0.4);
-    --accent: #e2572b;
-    --accent-hover: #d64d20;
-    --accent-contrast: #fff;
-    --danger: #e5484d;
-    --danger-soft: rgba(229, 72, 77, 0.12);
-    --overlay: rgba(28, 26, 24, 0.28);
+    --bg:           #f5f4f1;
+    --bg-raised:    #ffffff;
+    --bg-float:     #fafaf8;
+    --bg-hover:     rgba(0,0,0,0.05);
+    --bg-input:     rgba(0,0,0,0.04);
 
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
-    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.1);
-    --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.18);
-    --glow: 0 0 14px rgba(226, 87, 43, 0.3);
-    --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+    --border:       rgba(0,0,0,0.07);
+    --border-mid:   rgba(0,0,0,0.10);
+    --border-strong:rgba(0,0,0,0.14);
 
-    --wave-color: rgba(0, 0, 0, 0.13);
-    --wave-progress: #e2572b;
-    --wave-cursor: #e2572b;
+    --text:         #1a1918;
+    --text-sub:     rgba(26,25,24,0.62);
+    --text-muted:   rgba(26,25,24,0.38);
+
+    --accent:       #e05225;
+    --accent-h:     #c94619;
+    --accent-soft:  rgba(224,82,37,0.10);
+    --accent-glow:  rgba(224,82,37,0.22);
+    --on-accent:    #fff;
+
+    --danger:       #e04040;
+    --danger-soft:  rgba(224,64,64,0.10);
+
+    --shadow-xs: 0 1px 2px rgba(0,0,0,0.06);
+    --shadow-sm: 0 2px 8px rgba(0,0,0,0.09);
+    --shadow-md: 0 8px 28px rgba(0,0,0,0.12);
+    --shadow-lg: 0 20px 60px rgba(0,0,0,0.16);
+    --glow:      0 0 14px var(--accent-glow);
+
+    --wave-color:    rgba(0,0,0,0.12);
+    --wave-progress: #e05225;
+    --wave-cursor:   #e05225;
   }
 }
 
 /* ===== Base ===== */
-html, body {
+
+/* 精确锁定视口高度：
+   - html/body 必须用 height 而非 min-height，否则内容会把页面撑高，
+     导致 .main 的 overflow:auto 失效，滚动跑到 document 层面。
+   - iOS 用 -webkit-fill-available 补偿动态工具栏高度。 */
+html {
   height: 100%;
+  height: -webkit-fill-available;
+  overflow: hidden;          /* 防止 document 层出现滚动条 */
 }
 
 body {
   font-family: var(--font-ui);
   font-size: 14px;
+  line-height: 1.5;
   color: var(--text);
   background: var(--bg);
-  height: 100vh;
+  /* 精确占满视口 — 不能用 min-height！ */
+  height: 100%;
+  height: -webkit-fill-available;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: hidden;           /* 裁剪溢出，防止 document 滚动 */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  transition: background 0.3s ease, color 0.3s ease;
+  -webkit-text-size-adjust: 100%;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+a  { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+input, textarea, select { font: inherit; }
 
-button {
-  font: inherit;
-  color: inherit;
-}
+::selection { background: var(--accent-soft); }
 
-::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
+/* Focus ring — 键盘导航友好 */
+:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
-/* ===== Scrollbar ===== */
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--text-muted) 40%, transparent);
-  border: 3px solid transparent;
-  background-clip: content-box;
-  border-radius: 8px;
+/* ===== Scrollbar (桌面) ===== */
+::-webkit-scrollbar          { width: 6px; height: 6px; }
+::-webkit-scrollbar-track    { background: transparent; }
+::-webkit-scrollbar-thumb    {
+  background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  background: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
-* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-muted) 40%, transparent) transparent; }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb,var(--text-muted) 45%,transparent) transparent; }
 
-/* ===== Toolbar ===== */
+/* ===================================================
+   TOOLBAR
+   =================================================== */
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 20px;
-  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
-  backdrop-filter: blur(20px) saturate(1.5);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  gap: 6px;
+  padding: 0 16px;
+  height: var(--toolbar-h);
+  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
   border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
-  z-index: 20;
   flex-shrink: 0;
+  z-index: 20;
+  /* iOS Safe Area 顶部 */
+  padding-top: env(safe-area-inset-top, 0);
+  /* 当 safe-area 存在时 toolbar 要高一点 */
+  min-height: calc(var(--toolbar-h) + env(safe-area-inset-top, 0));
 }
 
-.toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.toolbar-group + .toolbar-group {
-  margin-left: 4px;
-  padding-left: 14px;
-  border-left: 1px solid var(--border);
-}
-
-.toolbar-group.toolbar-right {
-  margin-left: auto;
-  border-left: none;
-  padding-left: 0;
-}
-
-/* —— 品牌 —— */
+/* 品牌 */
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-right: 16px;
-  margin-right: 2px;
-  border-right: 1px solid var(--border);
+  gap: 8px;
+  flex-shrink: 0;
   user-select: none;
+  margin-right: 6px;
 }
 
 .brand-logo {
-  width: 28px;
-  height: 28px;
-  display: block;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
 }
 
 .brand-name {
-  font-size: 14.5px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
   white-space: nowrap;
+  line-height: 1;
 }
 
 .brand-name em {
   font-style: normal;
   font-weight: 400;
   color: var(--text-muted);
+  margin-left: 1px;
 }
 
-/* ===== Buttons ===== */
+/* 工具组分隔符 */
+.toolbar-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-mid);
+  flex-shrink: 0;
+  margin: 0 4px;
+}
+
+/* 右侧推开 */
+.toolbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ===== Button ===== */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: 10px;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
-  color: var(--text-secondary);
+  color: var(--text-sub);
   background: transparent;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-mid);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease,
-    box-shadow 0.18s ease, transform 0.12s ease;
+  transition: background 0.15s ease, color 0.15s ease,
+              border-color 0.15s ease, box-shadow 0.15s ease,
+              transform 0.1s ease;
+  /* 最小触摸目标 */
+  min-height: 32px;
+  min-width: 32px;
 }
 
 .btn:hover {
   background: var(--bg-hover);
   color: var(--text);
+  border-color: var(--border-strong);
 }
 
-.btn:active {
-  transform: scale(0.97);
-}
-
-.btn .icon { pointer-events: none; }
+.btn:active { transform: scale(0.95); }
 
 .btn-primary {
   background: var(--accent);
   border-color: transparent;
-  color: var(--accent-contrast);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255,255,255,0.15);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
-  color: var(--accent-contrast);
+  background: var(--accent-h);
+  color: var(--on-accent);
+  border-color: transparent;
+  box-shadow: var(--shadow-sm), var(--glow);
 }
 
 .btn-ghost {
   border-color: var(--border);
 }
 
+.btn-icon {
+  /* 仅图标的紧凑方形按钮 */
+  padding: 6px;
+  min-width: 30px;
+  min-height: 30px;
+}
+
 .btn-danger {
-  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
   color: var(--danger);
 }
 
@@ -269,48 +316,65 @@ textarea:focus-visible,
 
 /* ===== Icons ===== */
 .icon {
-  width: 15px;
-  height: 15px;
+  width: 20px;
+  height: 20px;
   flex: none;
   display: block;
+  pointer-events: none;
 }
 
-/* ===== File Info Bar ===== */
+/* ===================================================
+   INFO BAR
+   =================================================== */
 .file-info {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 20px;
-  background: transparent;
+  padding: 0 16px;
+  height: var(--infobar-h);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-muted);
-  flex-wrap: wrap;
+  overflow: hidden;
+  /* 超窄屏单行截断 */
+  white-space: nowrap;
 }
 
 .info-item {
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 响应式：移动端隐藏部分次要信息 */
+@media (max-width: 480px) {
+  .info-item.info-secondary { display: none; }
+  .info-divider.info-secondary { display: none; }
 }
 
 .info-divider {
-  display: inline-block;
   width: 3px;
   height: 3px;
   border-radius: 50%;
   background: var(--text-muted);
-  opacity: 0.55;
-  font-size: 0;
-  user-select: none;
-  flex: none;
+  opacity: 0.45;
+  flex-shrink: 0;
 }
 
-/* ===== Main scroll container ===== */
+/* ===================================================
+   MAIN SCROLL
+   =================================================== */
 .main {
   flex: 1;
+  /* 必须设 min-height:0，否则 flex 子项不会收缩，
+     内容会撑开父容器而不是触发自身滚动 */
+  min-height: 0;
   overflow: auto;
   position: relative;
+  /* iOS momentum 惯性滚动 */
+  -webkit-overflow-scrolling: touch;
 }
 
 .scroll-content {
@@ -318,24 +382,26 @@ textarea:focus-visible,
   min-width: 100%;
 }
 
-/* 波形区:毛玻璃吸顶 */
+/* ===================================================
+   WAVEFORM STICKY ZONE
+   =================================================== */
 .waveform-sticky {
   position: sticky;
   top: 0;
   z-index: 10;
-  background: color-mix(in srgb, var(--bg) 76%, transparent);
-  backdrop-filter: blur(18px) saturate(1.6);
-  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
   box-shadow: 0 1px 0 var(--border);
 }
 
 /* ===== Timeline Ruler ===== */
 .timeline-ruler {
   position: relative;
-  height: 18px;
-  background: transparent;
+  height: 20px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .time-marker {
@@ -344,9 +410,10 @@ textarea:focus-visible,
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-end;
-  padding-bottom: 1px;
+  padding-bottom: 2px;
+  padding-left: 3px;
   pointer-events: none;
 }
 
@@ -354,13 +421,14 @@ textarea:focus-visible,
   content: '';
   position: absolute;
   bottom: 0;
+  left: 0;
   width: 1px;
-  height: 4px;
+  height: 5px;
   background: var(--border-strong);
 }
 
 .time-marker span {
-  font-size: 9.5px;
+  font-size: 9px;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -382,25 +450,28 @@ textarea:focus-visible,
   height: 100%;
 }
 
+/* 播放时间气泡 */
 .waveform-playtime {
   position: absolute;
-  top: 4px;
+  top: 5px;
   left: 0;
   transform: translateX(-50%);
   z-index: 60;
   pointer-events: none;
-  padding: 3px 8px;
-  font-size: 11px;
-  line-height: 1;
+  padding: 3px 7px;
+  font-size: 10.5px;
+  line-height: 1.2;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  color: var(--accent-contrast);
+  color: var(--on-accent);
   background: var(--accent);
-  border-radius: 7px;
-  box-shadow: var(--glow), var(--shadow-sm);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--glow), var(--shadow-xs);
   white-space: nowrap;
+  letter-spacing: 0.02em;
 }
 
+/* 进度线 */
 .waveform-progress {
   position: absolute;
   top: 0;
@@ -413,12 +484,15 @@ textarea:focus-visible,
   box-shadow: var(--glow);
 }
 
-/* ===== Tracks Area ===== */
+/* ===================================================
+   TRACKS AREA
+   =================================================== */
 .tracks-area {
   position: relative;
+  will-change: contents;
 }
 
-/* —— Grid —— */
+/* —— Grid Lines —— */
 .grid-layer {
   position: absolute;
   inset: 0;
@@ -432,7 +506,7 @@ textarea:focus-visible,
   bottom: 0;
   width: 1px;
   background: var(--border);
-  opacity: 0.6;
+  opacity: 0.55;
 }
 
 /* —— Playhead —— */
@@ -450,66 +524,69 @@ textarea:focus-visible,
 .tracks-playhead::before {
   content: '';
   position: absolute;
-  left: -5px;
-  width: 9px;
-  height: 9px;
+  left: -4px;
+  top: -1px;
+  width: 10px;
+  height: 10px;
   background: var(--accent);
-  border: 2.5px solid var(--bg);
+  border: 2px solid var(--bg);
   border-radius: 50%;
   box-shadow: var(--glow);
 }
 
-/* —— Lyric Block(Medium 衬线歌词胶囊) —— */
+/* —— Lyric Block (胶囊) —— */
 .lyric-block {
   position: absolute;
   display: inline-flex;
   align-items: center;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   cursor: grab;
   user-select: none;
   white-space: nowrap;
   z-index: 1;
-  transition: background 0.18s ease, border-color 0.18s ease,
-    box-shadow 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.15s, opacity 0.15s;
+  /* iOS touch 手形 */
+  touch-action: none;
 }
 
 .lyric-block:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: var(--shadow-sm);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  box-shadow: var(--shadow-xs);
   transform: translateY(-1px);
 }
 
 .lyric-block.active {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
   border-color: var(--accent);
-  box-shadow: var(--glow), var(--shadow-sm);
+  box-shadow: var(--glow), var(--shadow-xs);
 }
 
 .lyric-block.dragging {
-  opacity: 0.95;
+  opacity: 0.9;
   cursor: grabbing;
-  transform: none;
+  transform: translateY(-2px) scale(1.02);
   z-index: 100;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-md), var(--glow);
 }
 
 .block-time {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--accent);
-  margin-right: 8px;
+  margin-right: 7px;
   flex-shrink: 0;
-  opacity: 0.85;
+  opacity: 0.8;
+  letter-spacing: 0.02em;
 }
 
 .block-text {
   font-family: var(--font-serif);
-  font-size: 15px;
+  font-size: 14.5px;
   letter-spacing: 0.01em;
   white-space: nowrap;
   line-height: 1;
@@ -519,80 +596,102 @@ textarea:focus-visible,
   white-space: normal;
   overflow: visible;
   outline: none;
-  background: color-mix(in srgb, var(--bg) 55%, transparent);
-  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  border-radius: 5px;
   padding: 2px 6px;
   margin: -2px -6px;
   min-width: 1ch;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
+/* 删除按钮 */
 .block-del {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: none;
   border: none;
   cursor: pointer;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
   color: var(--danger);
   border-radius: 50%;
   opacity: 0;
-  transition: opacity 0.15s, background 0.15s, transform 0.15s;
+  transition: opacity 0.13s, background 0.13s, transform 0.13s;
   flex-shrink: 0;
-  margin-left: 8px;
+  margin-left: 6px;
 }
 
-.lyric-block:hover .block-del { opacity: 0.75; }
-.block-del:hover { opacity: 1 !important; background: var(--danger-soft); transform: scale(1.1); }
+.lyric-block:hover .block-del  { opacity: 0.65; }
+.block-del:hover                { opacity: 1 !important; background: var(--danger-soft); transform: scale(1.15); }
 
 /* —— Empty State —— */
 .tracks-empty {
   position: absolute;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%,-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  font-family: var(--font-serif);
-  font-size: 15px;
-  color: var(--text-muted);
-  pointer-events: none;
+  gap: 12px;
   text-align: center;
+  pointer-events: none;
+  color: var(--text-muted);
 }
 
 .tracks-empty::before {
   content: '♪';
-  font-size: 42px;
+  font-size: 40px;
   line-height: 1;
-  opacity: 0.35;
+  opacity: 0.28;
 }
 
-/* ===== Meta Editor(bottom bar) ===== */
+.tracks-empty-title {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.tracks-empty-sub {
+  font-size: 12px;
+  opacity: 0.5;
+  line-height: 1.5;
+}
+
+/* ===================================================
+   META EDITOR (底部信息栏)
+   =================================================== */
 .meta-editor {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 20px;
-  background: color-mix(in srgb, var(--bg-raised) 88%, transparent);
+  gap: 8px;
+  padding: 0 16px;
+  height: var(--meta-h);
+  background: color-mix(in srgb, var(--bg-raised) 90%, transparent);
   backdrop-filter: blur(20px) saturate(1.5);
   -webkit-backdrop-filter: blur(20px) saturate(1.5);
   border-top: 1px solid var(--border);
   flex-shrink: 0;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  /* iOS 底部安全区域 */
+  padding-bottom: env(safe-area-inset-bottom, 0);
+  min-height: calc(var(--meta-h) + env(safe-area-inset-bottom, 0));
 }
 
 .meta-label {
-  font-size: 11px;
-  letter-spacing: 0.12em;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
   color: var(--text-muted);
   white-space: nowrap;
-  margin-right: 2px;
+  flex-shrink: 0;
 }
 
 .meta-editor input {
@@ -600,14 +699,15 @@ textarea:focus-visible,
   padding: 0 10px;
   background: var(--bg-input);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 12.5px;
   font-family: var(--font-ui);
   outline: none;
-  min-width: 100px;
-  flex: 1 1 130px;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  flex: 1 1 110px;
+  min-width: 90px;
+  max-width: 180px;
+  transition: border-color 0.13s, box-shadow 0.13s;
 }
 
 .meta-editor input:focus {
@@ -615,75 +715,87 @@ textarea:focus-visible,
   box-shadow: var(--focus-ring);
 }
 
-.meta-editor input::placeholder { color: var(--text-muted); opacity: 0.6; }
+.meta-editor input::placeholder { color: var(--text-muted); }
 
-/* ===== Modal ===== */
+/* ===================================================
+   MODAL
+   =================================================== */
 .modal-overlay {
   display: none;
   position: fixed;
   inset: 0;
-  background: var(--overlay);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(0,0,0,0.48);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   z-index: 1000;
   align-items: center;
   justify-content: center;
+  /* iOS safe area padding */
+  padding: env(safe-area-inset-top, 16px) env(safe-area-inset-right, 16px)
+           env(safe-area-inset-bottom, 16px) env(safe-area-inset-left, 16px);
 }
 
 .modal-overlay.open { display: flex; }
 .modal-overlay.open .modal-box {
-  animation: modal-pop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+  animation: modal-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes modal-pop {
-  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  from { opacity: 0; transform: translateY(20px) scale(0.95); }
   to   { opacity: 1; transform: none; }
 }
 
 .modal-box {
-  width: min(420px, 92vw);
-  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
-  backdrop-filter: blur(30px) saturate(1.4);
-  -webkit-backdrop-filter: blur(30px) saturate(1.4);
+  width: min(400px, 100%);
+  background: color-mix(in srgb, var(--bg-float) 96%, transparent);
+  backdrop-filter: blur(32px) saturate(1.5);
+  -webkit-backdrop-filter: blur(32px) saturate(1.5);
   border: 1px solid var(--border-strong);
-  border-radius: 20px;
-  padding: 28px;
+  border-radius: var(--radius-lg);
+  padding: 28px 24px 24px;
   box-shadow: var(--shadow-lg);
+  position: relative;
 }
 
 .modal-title {
-  margin: 0 0 18px;
   font-family: var(--font-serif);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: 0.01em;
+  margin-bottom: 20px;
+  line-height: 1.2;
 }
 
 .modal-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .modal-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
+  gap: 5px;
+}
+
+.modal-field > span {
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--text-muted);
+  letter-spacing: 0.03em;
 }
 
 .modal-field input {
-  height: 36px;
+  height: 38px;
   padding: 0 12px;
   background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--border-mid);
+  border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   font-family: var(--font-ui);
   outline: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.13s, box-shadow 0.13s;
 }
 
 .modal-field input:focus {
@@ -691,11 +803,162 @@ textarea:focus-visible,
   box-shadow: var(--focus-ring);
 }
 
-.modal-field input::placeholder { color: var(--text-muted); opacity: 0.6; }
+.modal-field input::placeholder { color: var(--text-muted); }
 
 .modal-footer {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  margin-top: 24px;
+  margin-top: 22px;
+}
+
+/* ===================================================
+   RESPONSIVE — iPhone / 移动端
+   =================================================== */
+
+/* ── Toolbar 移动端：横向可滑动，始终显示所有标签 ── */
+@media (max-width: 768px) {
+  .toolbar {
+    /* 展开为单行，内容超出时可左右滑动 */
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    /* 隐藏滚动条，保持工具栏整洁 */
+    scrollbar-width: none;
+    gap: 5px;
+    padding-left: 12px;
+    padding-right: 12px;
+    /* 防止滚动时内容被裁剪 */
+    padding-bottom: 1px;
+  }
+  .toolbar::-webkit-scrollbar { display: none; }
+
+  /* 小屏稍微压缩按鈕 */
+  .btn {
+    padding: 6px 11px;
+    font-size: 13px;
+    white-space: nowrap;
+    flex-shrink: 0;      /* 关键：不让按鈕被挤压变小 */
+  }
+
+  /* 仅图标按鈕稍小 */
+  .btn-icon {
+    padding: 6px 8px;
+    min-width: 34px;
+  }
+
+  /* 分隔符稍微紧凑 */
+  .toolbar-sep { margin: 0 2px; }
+
+  /* 标签始终可见！不再隐藏 */
+  .brand-name em { display: none; }  /* 只隐藏副标题 “编辑器” */
+
+  /* 信息栏 — 次要信息折叠 */
+  .file-info { font-size: 11px; gap: 6px; padding: 0 12px; }
+  .info-item.info-secondary { display: none; }
+  .info-divider.info-secondary { display: none; }
+}
+
+/* ── iPhone 小屏 ≤ 520px：工具栏只显示图标，全部图标挤进一行 ── */
+@media (max-width: 520px) {
+  .toolbar {
+    gap: 1px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  /* 隐藏所有按钮文字，只留 logo */
+  .btn > span { display: none; }
+  .brand-name { display: none; }
+  .brand { margin-right: 4px; }
+  /* 品牌 logo / 工具图标继承基础样式（32px / 20px），大小对比鲜明 */
+
+  /* 按钮缩小为 28px 方形，间距压到最小，保证所有图标一行显示 */
+  .btn,
+  .btn-icon {
+    padding: 0;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+  }
+
+  /* 右侧工具组内部也压缩 */
+  .toolbar-right {
+    gap: 1px;
+  }
+
+  /* 分隔符极窄，为 36px 品牌 logo 腾出空间 */
+  .toolbar-sep {
+    margin: 0;
+  }
+}
+
+/* ── iPhone 中等屏幕 ≤ 640px： Modal 底部 Sheet 风格 ── */
+@media (max-width: 640px) {
+  .meta-editor {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .meta-editor::-webkit-scrollbar { display: none; }
+
+  /* Modal Sheet — 底部弹出 */
+  .modal-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .modal-box {
+    width: 100%;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding: 28px 20px 24px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+  .modal-overlay.open .modal-box {
+    animation: modal-slide-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* 拖拽条 */
+  .modal-box::before {
+    content: '';
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 36px;
+    height: 4px;
+    background: var(--border-strong);
+    border-radius: var(--radius-pill);
+  }
+
+  @keyframes modal-slide-up {
+    from { transform: translateY(100%); }
+    to   { transform: translateY(0); }
+  }
+}
+
+/* ── 横屏 iPhone（高度受限） ── */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root {
+    --toolbar-h: 42px;
+    --infobar-h: 22px;
+    --meta-h:    40px;
+  }
+  .toolbar { padding-left: 10px; padding-right: 10px; }
+  .file-info { font-size: 10.5px; padding: 0 10px; }
+  .meta-editor { padding-left: 10px; padding-right: 10px; }
+}
+
+/* ===================================================
+   UTILITY
+   =================================================== */
+/* 防止 iOS Safari 将输入框自动放大页面（<= 16px 会触发自动缩放）
+   全部输入框统一设为 16px，依靠 CSS scale 外观小化即可 */
+.meta-editor input,
+.modal-field input {
+  font-size: 16px;
 }

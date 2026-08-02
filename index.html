@@ -2,13 +2,26 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>LRC 歌词编辑器</title>
+  <!-- iPhone/iOS 兼容：禁止自动缩放，启用安全区域 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+  <!-- iOS Web App -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="iLRC">
+  <!-- SEO -->
+  <meta name="description" content="iLRC — 简洁精美的 LRC 歌词编辑器，支持导入音频、可视化时间轴、拖拽编辑与导出">
+  <meta name="theme-color" content="#0c0c0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f4f1" media="(prefers-color-scheme: light)">
+  <title>iLRC — LRC 歌词编辑器</title>
   <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="favicon.ico" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
 <body>
-  <div class="toolbar">
-    <div class="brand">
+  <!-- ===== Toolbar ===== -->
+  <div class="toolbar" role="banner">
+    <!-- 品牌 -->
+    <div class="brand" aria-label="iLRC 歌词编辑器">
       <svg class="brand-logo" viewBox="0 0 28 28" fill="none" aria-hidden="true">
         <defs>
           <linearGradient id="brand-g" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
@@ -22,76 +35,87 @@
         <rect x="14.5" y="10.5" width="2.8" height="7" rx="1.4" fill="#17100c"/>
         <rect x="19" y="13" width="2.8" height="2.5" rx="1.4" fill="#17100c"/>
       </svg>
-      <span class="brand-name">LRC <em>编辑器</em></span>
+      <span class="brand-name">iLRC <em>编辑器</em></span>
     </div>
 
-    <div class="toolbar-group">
-      <label class="btn btn-ghost">
-        <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M9 13.5V4.2l4.5-1v8.6"/>
-          <path d="M6.3 13.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="currentColor" stroke="none"/>
-          <path d="M12.5 11.8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="currentColor" stroke="none"/>
-        </svg>
-        <span>导入音频</span>
-        <input type="file" id="audio-input" accept="audio/*">
-      </label>
-      <label class="btn btn-ghost">
-        <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3.5 1.5h5.2l3.8 3.8v9.2h-9z"/>
-          <path d="M8.5 1.5v4h4"/>
-          <path d="M5.5 9h5M5.5 11.5h5"/>
-        </svg>
-        <span>导入 LRC</span>
-        <input type="file" id="lrc-input" accept=".lrc,text/plain">
-      </label>
-    </div>
+    <div class="toolbar-sep" aria-hidden="true"></div>
 
-    <div class="toolbar-group">
-      <button class="btn btn-primary" id="btn-play">
-        <svg class="icon icon-play" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M6.2 3.7a.55.55 0 0 1 .83-.47l6 3.8a.55.55 0 0 1 0 .93l-6 3.8a.55.55 0 0 1-.83-.46z" fill="currentColor"/>
-        </svg>
-        <svg class="icon icon-pause" viewBox="0 0 16 16" style="display:none" aria-hidden="true">
-          <rect x="4.4" y="3.4" width="2.7" height="9.2" rx="1.35" fill="currentColor"/>
-          <rect x="8.9" y="3.4" width="2.7" height="9.2" rx="1.35" fill="currentColor"/>
-        </svg>
-        <span id="btn-play-label">播放</span>
-      </button>
-    </div>
+    <!-- 导入音频 -->
+    <!-- iOS 兼容：input 移到 label 外，用 for 绑定；避免内嵌复杂子元素时 file picker 不弹 -->
+    <label class="btn btn-ghost" for="audio-input" title="导入音频文件" role="button" tabindex="0" aria-label="导入音频">
+      <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 13.5V4.2l4.5-1v8.6"/>
+        <path d="M6.3 13.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="currentColor" stroke="none"/>
+        <path d="M12.5 11.8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" fill="currentColor" stroke="none"/>
+      </svg>
+      <span>导入音频</span>
+    </label>
+    <!-- iOS 兼容：仅 audio/* 会让 mp3/mp4 置灰不可选，需显式列出扩展名 -->
+    <input type="file" id="audio-input" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.oga,.flac,.opus,.webm,.m4b,.aiff,.aif,.caf" style="display:none">
 
-    <div class="toolbar-group">
-      <button class="btn btn-ghost" id="btn-add-line">
-        <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-          <path d="M8 3.5v9M3.5 8h9"/>
-        </svg>
-        <span>添加行</span>
-      </button>
-    </div>
+    <!-- 导入 LRC -->
+    <label class="btn btn-ghost" for="lrc-input" title="导入 LRC 歌词文件" role="button" tabindex="0" aria-label="导入 LRC">
+      <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.5 1.5h5.2l3.8 3.8v9.2h-9z"/>
+        <path d="M8.5 1.5v4h4"/>
+        <path d="M5.5 9h5M5.5 11.5h5"/>
+      </svg>
+      <span>导入 LRC</span>
+    </label>
+    <!-- iOS 兼容：.lrc 在 iOS 无注册 UTI 会被置灰；application/octet-stream 可匹配未知扩展名文件 -->
+    <input type="file" id="lrc-input" accept=".lrc,.txt,text/plain,application/octet-stream" style="display:none">
 
-    <div class="toolbar-group">
-      <button class="btn btn-primary" id="btn-export">
+    <div class="toolbar-sep" aria-hidden="true"></div>
+
+    <!-- 播放/暂停 -->
+    <button class="btn btn-primary" id="btn-play" aria-label="播放" title="播放 / 暂停 (Space)">
+      <svg class="icon icon-play" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M6.2 3.7a.55.55 0 0 1 .83-.47l6 3.8a.55.55 0 0 1 0 .93l-6 3.8a.55.55 0 0 1-.83-.46z" fill="currentColor"/>
+      </svg>
+      <svg class="icon icon-pause" viewBox="0 0 16 16" style="display:none" aria-hidden="true">
+        <rect x="4.4" y="3.4" width="2.7" height="9.2" rx="1.35" fill="currentColor"/>
+        <rect x="8.9" y="3.4" width="2.7" height="9.2" rx="1.35" fill="currentColor"/>
+      </svg>
+      <span id="btn-play-label">播放</span>
+    </button>
+
+    <div class="toolbar-sep" aria-hidden="true"></div>
+
+    <!-- 添加行 -->
+    <button class="btn btn-ghost" id="btn-add-line" title="在当前时间点添加歌词行" aria-label="添加行">
+      <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+        <path d="M8 3.5v9M3.5 8h9"/>
+      </svg>
+      <span>添加行</span>
+    </button>
+
+    <!-- 右侧工具 -->
+    <div class="toolbar-right">
+      <!-- 导出 -->
+      <button class="btn btn-primary" id="btn-export" title="导出 LRC 文件" aria-label="导出 LRC">
         <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 2.5v7M4.5 6L8 9.5 11.5 6M2.5 13.5h11"/>
         </svg>
         <span>导出 LRC</span>
       </button>
-    </div>
 
-    <div class="toolbar-group toolbar-right">
-      <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://ichochy.com">
+      <div class="toolbar-sep" aria-hidden="true"></div>
+
+      <!-- 链接组 -->
+      <a class="btn btn-ghost btn-icon" target="_blank" rel="noopener" href="https://ichochy.com" title="Blog" aria-label="访问 Blog">
         <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M2.5 13.5l1-3.4 7.6-7.6a1.6 1.6 0 0 1 2.3 2.3L5.8 12.4z"/>
           <path d="M9.4 3.8l2.8 2.8"/>
         </svg>
         <span>Blog</span>
       </a>
-      <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://github.com/iChochy/iLRC">
+      <a class="btn btn-ghost btn-icon" target="_blank" rel="noopener" href="https://github.com/iChochy/iLRC" title="GitHub" aria-label="在 GitHub 上查看源码">
         <svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.27-.01-1.13-.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27s-1.36.09-2 .27c-1.53-1.04-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A8 8 0 0 0 0 8c0-4.42 3.58-8 8-8Z"/>
         </svg>
         <span>GitHub</span>
       </a>
-      <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://www.ichochy.com/sponsor.html">
+      <a class="btn btn-ghost btn-icon" target="_blank" rel="noopener" href="https://www.ichochy.com/sponsor.html" title="Sponsor" aria-label="赞助支持">
         <svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d="M8 13.9C3.9 10.6 1.5 8.1 1.5 6.1 1.5 4.3 2.9 3 4.6 3c1 0 1.9.4 2.6 1.2L8 5l.8-.8C9.5 3.4 10.4 3 11.4 3c1.7 0 3.1 1.3 3.1 3.1 0 2-2.4 4.5-6.5 7.8z"/>
         </svg>
@@ -100,61 +124,65 @@
     </div>
   </div>
 
-  <div class="file-info" id="file-info">
+  <!-- ===== Info Bar ===== -->
+  <div class="file-info" id="file-info" role="status" aria-live="polite">
     <span class="info-item" id="info-audio">未导入音频</span>
-    <span class="info-divider" aria-hidden="true">·</span>
+    <span class="info-divider" aria-hidden="true"></span>
     <span class="info-item" id="info-playback">--</span>
-    <span class="info-divider" aria-hidden="true">·</span>
-    <span class="info-item" id="info-audio-details">--</span>
-    <span class="info-divider" aria-hidden="true">·</span>
+    <span class="info-divider info-secondary" aria-hidden="true"></span>
+    <span class="info-item info-secondary" id="info-audio-details">--</span>
+    <span class="info-divider" aria-hidden="true"></span>
     <span class="info-item" id="info-title">未导入 LRC</span>
-    <span class="info-divider" aria-hidden="true">·</span>
+    <span class="info-divider" aria-hidden="true"></span>
     <span class="info-item" id="info-lines">0 行</span>
   </div>
 
-  <div class="main" id="main-scroll">
+  <!-- ===== Main Canvas ===== -->
+  <main class="main" id="main-scroll">
     <div class="scroll-content" id="scroll-content">
+      <!-- 波形吸顶区 -->
       <div class="waveform-sticky">
-        <div class="timeline-ruler" id="timeline-ruler"></div>
+        <div class="timeline-ruler" id="timeline-ruler" aria-hidden="true"></div>
         <div class="waveform-container" id="waveform-container">
-          <div class="waveform-playtime" id="waveform-playtime">00:00.00</div>
-          <div class="waveform-progress" id="waveform-progress"></div>
+          <div class="waveform-playtime" id="waveform-playtime" aria-hidden="true">00:00.00</div>
+          <div class="waveform-progress" id="waveform-progress" aria-hidden="true"></div>
           <div class="waveform-container-inner" id="waveform"></div>
         </div>
       </div>
-      <div class="tracks-area" id="timeline-tracks"></div>
+      <!-- 歌词轨道区 -->
+      <div class="tracks-area" id="timeline-tracks" role="region" aria-label="歌词时间轴"></div>
     </div>
+  </main>
+
+  <!-- ===== Meta Editor (bottom bar) ===== -->
+  <div class="meta-editor" id="meta-editor" role="form" aria-label="歌词元数据">
+    <span class="meta-label">信息</span>
+    <input type="text" id="meta-ti" placeholder="标题" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <input type="text" id="meta-ar" placeholder="艺术家" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <input type="text" id="meta-al" placeholder="专辑" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <input type="text" id="meta-by" placeholder="作者" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
   </div>
 
-  <!-- 元数据编辑栏（底部） -->
-  <div class="meta-editor" id="meta-editor">
-    <span class="meta-label">歌词信息</span>
-    <input type="text" id="meta-ti" placeholder="标题 (ti)">
-    <input type="text" id="meta-ar" placeholder="艺术家 (ar)">
-    <input type="text" id="meta-al" placeholder="专辑 (al)">
-    <input type="text" id="meta-by" placeholder="作者 (by)">
-  </div>
-
-  <!-- 导出确认弹窗 -->
-  <div class="modal-overlay" id="export-modal">
+  <!-- ===== Export Modal ===== -->
+  <div class="modal-overlay" id="export-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title-export">
     <div class="modal-box">
-      <h3 class="modal-title">确认导出</h3>
+      <h2 class="modal-title" id="modal-title-export">导出 LRC</h2>
       <div class="modal-body">
         <label class="modal-field">
           <span>标题 (ti)</span>
-          <input type="text" id="export-ti" placeholder="歌曲标题">
+          <input type="text" id="export-ti" placeholder="歌曲标题" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         </label>
         <label class="modal-field">
           <span>艺术家 (ar)</span>
-          <input type="text" id="export-ar" placeholder="演唱者">
+          <input type="text" id="export-ar" placeholder="演唱者" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         </label>
         <label class="modal-field">
           <span>专辑 (al)</span>
-          <input type="text" id="export-al" placeholder="专辑名称">
+          <input type="text" id="export-al" placeholder="专辑名称" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         </label>
         <label class="modal-field">
           <span>作者 (by)</span>
-          <input type="text" id="export-by" placeholder="歌词作者">
+          <input type="text" id="export-by" placeholder="歌词作者" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         </label>
       </div>
       <div class="modal-footer">

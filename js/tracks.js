@@ -75,7 +75,14 @@ export function renderTracks(lyrics, dur) {
     tracksEl.style.height = '';
     const hint = document.createElement('div');
     hint.className = 'tracks-empty';
-    hint.textContent = '导入音频后，歌词将显示在此处';
+    const title = document.createElement('div');
+    title.className = 'tracks-empty-title';
+    title.textContent = '导入音频后，歌词将显示在此处';
+    const sub = document.createElement('div');
+    sub.className = 'tracks-empty-sub';
+    sub.textContent = '点击「导入音频」开始，或拖入 LRC 文件';
+    hint.appendChild(title);
+    hint.appendChild(sub);
     tracksEl.appendChild(hint);
     const stickyH = document.querySelector('.waveform-sticky').offsetHeight;
     tracksEl.style.minHeight = Math.max(mainScrollEl.clientHeight - stickyH, 200) + 'px';
@@ -129,39 +136,74 @@ function renderBlock(idx) {
   el.appendChild(xBtn);
 
   let sx, st, moved = false;
-  el.addEventListener('mousedown', (e) => {
-    if (e.button || e.target.classList.contains('block-del')) return;
-    if (el.querySelector('[contenteditable="true"]')) return;
-    sx = e.clientX;
+
+  function startDrag(clientX) {
+    sx = clientX;
     st = lyric.time;
     moved = false;
     el.classList.add('dragging');
     document.body.style.cursor = 'grabbing';
-    e.preventDefault();
+  }
 
-    const mv = (me) => {
-      moved = true;
-      const raw = Math.max(0, Math.min(duration, st + (me.clientX - sx) / PX_PER_SEC));
-      const t = Math.round(raw * 100) / 100;
-      lyric.time = t;
-      el.style.left = (t * PX_PER_SEC) + 'px';
-      el.querySelector('.block-time').textContent = fmtShort(t);
-      updatePlayhead(t);
-    };
+  function moveDrag(clientX) {
+    moved = true;
+    const raw = Math.max(0, Math.min(duration, st + (clientX - sx) / PX_PER_SEC));
+    const t = Math.round(raw * 100) / 100;
+    lyric.time = t;
+    el.style.left = (t * PX_PER_SEC) + 'px';
+    el.querySelector('.block-time').textContent = fmtShort(t);
+    updatePlayhead(t);
+  }
+
+  function endDrag() {
+    el.classList.remove('dragging');
+    document.body.style.cursor = '';
+    if (!moved) {
+      if (onAction) onAction('seek', st);
+    } else {
+      if (onAction) onAction('dragend', lyric.__id, lyric.time);
+    }
+  }
+
+  /* Mouse drag */
+  el.addEventListener('mousedown', (e) => {
+    if (e.button || e.target.classList.contains('block-del')) return;
+    if (el.querySelector('[contenteditable="true"]')) return;
+    e.preventDefault();
+    startDrag(e.clientX);
+
+    const mv = (me) => moveDrag(me.clientX);
     const up = () => {
-      el.classList.remove('dragging');
-      document.body.style.cursor = '';
+      endDrag();
       document.removeEventListener('mousemove', mv);
       document.removeEventListener('mouseup', up);
-      if (!moved) {
-        if (onAction) onAction('seek', st);
-      } else {
-        if (onAction) onAction('dragend', lyric.__id, lyric.time);
-      }
     };
     document.addEventListener('mousemove', mv);
     document.addEventListener('mouseup', up);
   });
+
+  /* Touch drag (iOS) */
+  el.addEventListener('touchstart', (e) => {
+    if (e.target.classList.contains('block-del')) return;
+    if (el.querySelector('[contenteditable="true"]')) return;
+    if (e.touches.length !== 1) return;
+    e.preventDefault();   /* 阻止页面滚动 */
+    startDrag(e.touches[0].clientX);
+
+    const mv = (te) => {
+      if (te.touches.length !== 1) return;
+      moveDrag(te.touches[0].clientX);
+    };
+    const up = () => {
+      endDrag();
+      el.removeEventListener('touchmove', mv);
+      el.removeEventListener('touchend', up);
+      el.removeEventListener('touchcancel', up);
+    };
+    el.addEventListener('touchmove', mv, { passive: false });
+    el.addEventListener('touchend', up);
+    el.addEventListener('touchcancel', up);
+  }, { passive: false });
 
   txt.addEventListener('dblclick', (e) => {
     e.stopPropagation();

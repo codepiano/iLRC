@@ -120,32 +120,59 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('audio-input').addEventListener('change', async (e) => {
     const file = e.target.files[0];
+    e.target.value = ''; // 清空 input，允许重复选择同一文件（iOS 必需）
     if (!file) return;
+
+    // iOS 上 file.type 经常为空，用扩展名兜底判断是否音频
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const AUDIO_EXTS = ['mp3', 'mp4', 'm4a', 'aac', 'wav', 'wave', 'ogg', 'oga',
+                        'flac', 'opus', 'webm', 'm4b', 'aiff', 'aif', 'caf'];
+    const isAudio = (file.type || '').startsWith('audio/') || AUDIO_EXTS.includes(ext);
+    if (!isAudio) {
+      alert('请选择音频文件（支持 MP3、M4A、WAV、FLAC、OGG 等）');
+      return;
+    }
+
     audioFileName = file.name;
-    // 读取文件头部解析真实采样率/码率（解码器会把音频重采样，buffer 里的采样率不可信）
-    const headerBuf = await file.slice(0, 8 * 1024 * 1024).arrayBuffer();
-    const parsed = parseAudioInfo(headerBuf);
-    audioFileMeta = {
-      name: file.name,
-      size: file.size,
-      mime: file.type || '',
-      format: parsed?.format || null,
-      sampleRate: parsed?.sampleRate || null,
-      channels: parsed?.channels || null,
-      bitrateKbps: parsed?.bitrateKbps || null,
-      durationSec: parsed?.durationSec || null,
-    };
-    const dur = await loadAudioFile(file);
-    syncAndRender();
-    updateFileInfo();
+    try {
+      // 读取文件头部解析真实采样率/码率（解码器会把音频重采样，buffer 里的采样率不可信）
+      const headerBuf = await file.slice(0, 8 * 1024 * 1024).arrayBuffer();
+      const parsed = parseAudioInfo(headerBuf);
+      audioFileMeta = {
+        name: file.name,
+        size: file.size,
+        mime: file.type || '',
+        format: parsed?.format || null,
+        sampleRate: parsed?.sampleRate || null,
+        channels: parsed?.channels || null,
+        bitrateKbps: parsed?.bitrateKbps || null,
+        durationSec: parsed?.durationSec || null,
+      };
+      await loadAudioFile(file);
+      syncAndRender();
+      updateFileInfo();
+    } catch (err) {
+      console.error('音频加载失败:', err);
+      audioFileName = '';
+      audioFileMeta = null;
+      alert('无法加载该音频文件（可能是不支持的编码格式），请换一个文件重试');
+      updateFileInfo();
+    }
   });
 
   document.getElementById('lrc-input').addEventListener('change', (e) => {
     const file = e.target.files[0];
+    e.target.value = ''; // 清空 input，允许重复选择同一文件
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (evt) => {
       const { meta, lyrics } = parseLRC(evt.target.result);
+      // accept 放开了限制，这里兜底校验：完全解析不出内容且不是 lrc/txt 时提示
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (lyrics.length === 0 && Object.keys(meta).length === 0 && !['lrc', 'txt'].includes(ext)) {
+        alert('未能从该文件解析出歌词，请选择 .lrc 或 .txt 歌词文件');
+        return;
+      }
       currentMeta = meta;
       lyricsData = lyrics.map(l => ({ time: l.time, text: l.text }));
       syncAndRender();
@@ -154,6 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById(`meta-${key}`).value = currentMeta[key] ?? '';
       }
     };
+    reader.onerror = () => alert('读取文件失败，请重试');
     reader.readAsText(file);
   });
 
