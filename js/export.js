@@ -1,43 +1,49 @@
 /**
- * LRC 导出模块
- * 将修改后的歌词序列化为标准 LRC 格式并触发下载
+ * LRC 导出与复制模块
  */
 
-import { formatTime } from './lrc-parser.js';
+import { serializeLRC } from './lrc-parser.js';
 
-export function exportLRC(meta, lyrics) {
-  const lines = [];
-
-  // 元数据
-  const metaOrder = ['ti', 'ar', 'al', 'by', 'offset'];
-  for (const key of metaOrder) {
-    if (meta[key] !== undefined) {
-      lines.push(`[${key}:${meta[key]}]`);
-    }
-  }
-  // 额外的元数据
-  for (const key of Object.keys(meta)) {
-    if (!metaOrder.includes(key)) {
-      lines.push(`[${key}:${meta[key]}]`);
-    }
-  }
-
-  // 歌词行
-  for (const lyric of lyrics) {
-    lines.push(`[${formatTime(lyric.time)}]${lyric.text}`);
-  }
-
-  return lines.join('\n') + '\n';
+export function exportLRC(meta, lyrics, options = {}) {
+  return serializeLRC(meta, lyrics, options);
 }
 
-export function downloadLRC(content, filename) {
+export function downloadLRC(content, filename = 'lyrics.lrc') {
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename || 'lyrics.lrc';
+  a.download = filename.endsWith('.lrc') ? filename : `${filename}.lrc`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export async function copyToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      // Fallback
+    }
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  textarea.style.top = '0';
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  let success = false;
+  try {
+    success = document.execCommand('copy');
+  } catch (err) {
+    success = false;
+  }
+  document.body.removeChild(textarea);
+  return success;
 }
