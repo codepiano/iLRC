@@ -5,15 +5,17 @@
 import { parseLRC, formatShortTime, serializeLRC, offsetLyricsTime, shiftFollowingLyrics } from './lrc-parser.js';
 import { exportLRC, downloadLRC, copyToClipboard } from './export.js';
 import { parseAudioInfo } from './audio-info.js';
+import { splitCue, mergeCue, cueEnd } from './segments.js';
+import { initSplitDialog } from './split-dialog.js';
 import { HistoryManager } from './history.js';
 import { showToast } from './toast.js';
 import {
-  initWaveSurfer, loadAudioFile, getDuration, getCurrentTime, getAudioInfo,
+  loadAudioFile, getDuration, getCurrentTime,
   seekTo, togglePlayback, onTimeUpdate, onPlayStateChange, skipTime,
-  setPlaybackRate, getPlaybackRate, isPlaying, play, pause,
+  setPlaybackRate, isPlaying, play, pause,
 } from './waveform.js';
 import {
-  initTracks, renderTracks, updatePlayhead, autoScroll, highlightBlock,
+  initTracks, refreshWaves, renderTracks, updatePlayhead, autoScroll, highlightBlock,
   lockAutoScroll, unlockAutoScroll,
   selectBlock, getSelectedLyricId, selectNextLyric, selectPrevLyric,
   editSelectedLyric, scrollToTime
@@ -26,6 +28,8 @@ let audioFileName = '';
 let audioFileMeta = null;
 let currentHighlightIdx = -1;
 let lockShift = false;
+let openSplit;
+let audioSeek;
 
 const history = new HistoryManager(80);
 
@@ -69,7 +73,10 @@ function fmtChannels(n) {
 function syncAndRender(recordHistory = false, actionDesc = '') {
   lyricsData.sort((a, b) => a.time - b.time);
   renderTracks(lyricsData, getDuration());
+  currentHighlightIdx = -1;
   updateFileInfo();
+  highlightCurrentLyric(getCurrentTime());
+  updatePlayhead(getCurrentTime());
 
   if (recordHistory) {
     history.push(lyricsData, currentMeta, actionDesc);
@@ -79,11 +86,11 @@ function syncAndRender(recordHistory = false, actionDesc = '') {
 // 调整单行时间戳；锁定开启时，后续行按相同偏移量同步平移
 function adjustLyricTime(item, oldTime, newTime, actionDesc) {
   const delta = Math.round((newTime - oldTime) * 100) / 100;
-  item.time = newTime;
   if (lockShift && delta !== 0) {
     const dur = getDuration();
     shiftFollowingLyrics(lyricsData, item, delta, { minTime: 0, maxTime: dur > 0 ? dur : Infinity });
   }
+  item.time = newTime;
   syncAndRender(true, actionDesc);
 }
 
@@ -110,18 +117,16 @@ function updateFileInfo() {
     audioTagEl.classList.toggle('has-audio', !!audioFileName);
   }
 
-  const decoded = getAudioInfo();
   const meta = audioFileMeta;
   const details = [];
   if (meta) {
     details.push(fmtFormat(meta.name, meta.mime, meta.format));
     details.push(fmtSize(meta.size));
     if (meta.sampleRate) details.push(fmtSampleRate(meta.sampleRate));
-    const dur = meta.durationSec || (decoded ? decoded.duration : 0);
+    const dur = meta.durationSec || getDuration();
     const br = meta.bitrateKbps || (meta.size && dur > 0 ? (meta.size * 8) / 1000 / dur : 0);
     if (br) details.push(fmtBitrate(br));
-    const ch = meta.channels || (decoded ? decoded.channels : 0);
-    if (ch) details.push(fmtChannels(ch));
+    if (meta.channels) details.push(fmtChannels(meta.channels));
   }
   const audioDetailsEl = document.getElementById('info-audio-details');
   if (audioDetailsEl) {
@@ -143,6 +148,12 @@ function updateFileInfo() {
 function updatePlaybackTime(time) {
   const dur = getDuration();
   const loaded = dur > 0;
+  audioSeek.disabled = !loaded;
+  if (loaded) {
+    if (Number(audioSeek.max) !== dur) audioSeek.max = dur;
+    audioSeek.value = time;
+    audioSeek.setAttribute('aria-valuetext', formatShortTime(time));
+  }
   const cur = loaded ? formatShortTime(time) : '00:00.00';
   const total = loaded ? formatShortTime(dur) : '00:00.00';
   const playbackEl = document.getElementById('info-playback');
@@ -160,19 +171,33 @@ function highlightCurrentLyric(time) {
     }
   }
   if (idx === currentHighlightIdx) return;
+  if (isPlaying() && !document.querySelector('dialog[open]') && !document.activeElement.isContentEditable) {
+    selectBlock(null);
+  }
   currentHighlightIdx = idx;
   highlightBlock(idx);
 }
 
 // 主初始化
 document.addEventListener('DOMContentLoaded', () => {
-  initWaveSurfer(document.getElementById('waveform'));
+  audioSeek = document.getElementById('audio-seek');
+  audioSeek.addEventListener('input', () => {
+    unlockAutoScroll();
+    selectBlock(null);
+    const actual = seekTo(Number(audioSeek.value));
+    autoScroll(actual, true);
+  });
+  audioSeek.addEventListener('pointerup', () => audioSeek.blur());
+  openSplit = initSplitDialog((id, offset, time) => {
+    const index = lyricsData.findIndex(line => line.__id === id);
+    const right = splitCue(lyricsData, index, getDuration(), offset, time);
+    if (right) finishEdit(right, '拆分句子');
+    else showToast('无法拆分，请检查切点与前后句的时间', 'warning');
+  });
 
   initTracks({
     mainScroll: document.getElementById('main-scroll'),
-    scrollContent: document.getElementById('scroll-content'),
     tracks: document.getElementById('timeline-tracks'),
-    ruler: document.getElementById('timeline-ruler'),
     onAction: handleTrackAction,
   });
 
@@ -331,10 +356,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // 播放头和高亮时间同步
   onTimeUpdate(() => {
     const actual = getCurrentTime();
+    highlightCurrentLyric(actual);
     updatePlayhead(actual);
     updatePlaybackTime(actual);
-    autoScroll(actual);
-    highlightCurrentLyric(actual);
+    if (isPlaying() && !document.getElementById('split-dialog').open) autoScroll(actual);
   });
 
   onPlayStateChange((playing) => {
@@ -441,10 +466,10 @@ async function processAudioFile(file) {
       syncMetaInputs();
     }
 
-    showToast('正在解析音频波形...', 'info', 2000);
-    await loadAudioFile(file);
+    await loadAudioFile(file, refreshWaves);
+    refreshWaves();
     syncAndRender(false);
-    showToast(`音频已载入: ${file.name}`, 'success', 2500);
+    if (!file.wavePeaks) showToast('音频已载入，正在生成波形', 'info', 1800);
   } catch (err) {
     console.error('音频加载失败:', err);
     audioFileName = '';
@@ -482,14 +507,34 @@ function addNewLyricLine() {
   unlockAutoScroll();
   const actual = seekTo(time);
   updatePlayhead(actual);
-  autoScroll(actual, true);
   highlightCurrentLyric(actual);
+  autoScroll(actual, true);
   showToast(`已在 ${formatShortTime(time)} 插入新行`, 'info', 1500);
+}
+
+function finishEdit(line, description) {
+  pause();
+  syncAndRender(true, description);
+  selectBlock(line.__id);
+  seekTo(line.time);
+  showToast(description + '完成', 'success', 1200);
 }
 
 // 轨道事件调度
 function handleTrackAction(type, ...args) {
   switch (type) {
+    case 'split': {
+      const index = lyricsData.findIndex(l => l.__id === args[0]);
+      if (index >= 0) openSplit(lyricsData[index], cueEnd(lyricsData, index, getDuration()), args[1]);
+      break;
+    }
+    case 'merge': {
+      const index = lyricsData.findIndex(l => l.__id === args[0]);
+      const merged = mergeCue(lyricsData, index);
+      if (merged) finishEdit(merged, '合并句子');
+      else showToast('请选择相邻的两行正文，不能跨过留白', 'warning');
+      break;
+    }
     case 'seek': {
       const t = Math.max(0, args[0] ?? 0);
       lockAutoScroll(4000);
@@ -543,7 +588,7 @@ function handleTrackAction(type, ...args) {
       const item = lyricsData.find(l => l.__id === id);
       if (!item) break;
       item.text = text;
-      history.push(lyricsData, currentMeta, '修改歌词文本');
+      syncAndRender(true, '修改歌词文本');
       break;
     }
     case 'resumefollow': {
@@ -741,12 +786,13 @@ function setupExportModal() {
 // 键盘快捷键系统
 function setupKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
+    if (e.isComposing || document.querySelector('dialog[open]')) return;
     // 忽略在输入框内的按键
     const activeEl = document.activeElement;
     const isInput = activeEl && (
       activeEl.tagName === 'INPUT' ||
       activeEl.tagName === 'TEXTAREA' ||
-      activeEl.getAttribute('contenteditable') === 'true'
+      activeEl.isContentEditable
     );
 
     // 弹窗处于打开状态时，处理 Escape 键
@@ -755,6 +801,7 @@ function setupKeyboardShortcuts() {
       return;
     }
 
+    if (document.querySelector('.modal-overlay.open')) return;
     // Ctrl+Z / Cmd+Z (撤销)
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
       if (isInput) return;
@@ -781,6 +828,13 @@ function setupKeyboardShortcuts() {
 
     if (isInput) return;
 
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if ((e.shiftKey && e.key === 'Enter') || e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      if (!e.repeat) handleTrackAction(e.key === 'Enter' ? 'split' : 'merge', getSelectedLyricId());
+      return;
+    }
+    if (e.key === 'Enter' && activeEl.tagName === 'BUTTON' && e.target.matches(':focus-visible')) return;
     // Space (播放 / 暂停)
     if (e.code === 'Space') {
       e.preventDefault();
@@ -798,12 +852,12 @@ function setupKeyboardShortcuts() {
     // 方向键 ↑ / ↓ 或 J / K 切换选中行
     if (e.key === 'ArrowUp' || e.key.toLowerCase() === 'j') {
       e.preventDefault();
-      selectPrevLyric();
+      document.getElementById('btn-prev-line').click();
       return;
     }
     if (e.key === 'ArrowDown' || e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      selectNextLyric();
+      document.getElementById('btn-next-line').click();
       return;
     }
 
@@ -839,7 +893,7 @@ function setupKeyboardShortcuts() {
       if (!id) return;
       const item = lyricsData.find(l => l.__id === id);
       if (item) {
-        const newTime = Math.max(0, Math.min(getDuration(), Math.round((item.time + 0.1) * 100) / 100));
+        const newTime = Math.max(0, Math.min(getDuration() || Infinity, Math.round((item.time + 0.1) * 100) / 100));
         adjustLyricTime(item, item.time, newTime, '微调时间 +0.1s');
       }
       return;

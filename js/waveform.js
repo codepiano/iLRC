@@ -1,237 +1,118 @@
-/**
- * 波形与音频核心控制模块 — WaveSurfer.js
- * 负责音频加载、波形渲染、高精度播放控制、变速调音等
- */
+// Stream the original file for playback. Only keep 10 ms peaks for drawing the rows.
+import { showToast } from './toast.js';
 
-import WaveSurfer from '../vendor/wavesurfer/wavesurfer.esm.js';
-
-export let wavesurfer = null;
-let currentPlaybackRate = 1.0;
-let currentVolume = 1.0;
-let isMuted = false;
-let previousVolume = 1.0;
-let currentAudioBlob = null;
-
-/** 从 CSS 变量读取波形配色，与当前主题保持一致 */
-export function getThemeColors() {
-  const cs = getComputedStyle(document.documentElement);
-  const v = (name, fallback) => (cs.getPropertyValue(name) || '').trim() || fallback;
-  return {
-    wave: v('--wave-color', 'rgba(255,255,255,0.22)'),
-    progress: v('--wave-progress', '#ff7a45'),
-    cursor: v('--wave-cursor', '#ff7a45'),
-  };
-}
-
-export function initWaveSurfer(container) {
-  if (wavesurfer) {
-    try {
-      wavesurfer.destroy();
-    } catch (e) {}
-  }
-
-  // 预置默认宽度以支持初始渲染
-  container.style.width = '20000px';
-
-  const c = getThemeColors();
-  const stripW = (container.parentElement && container.parentElement.clientWidth) || 80;
-
-  wavesurfer = WaveSurfer.create({
-    container,
-    waveColor: c.wave,
-    progressColor: c.progress,
-    cursorColor: c.cursor,
-    cursorWidth: 0,
-    barWidth: 2,
-    barGap: 1,
-    barRadius: 2,
-    height: stripW,
-    normalize: true,
-    interact: false, // 由 tracks.js 接管竖向坐标点击
-    fillParent: false,
-    minPxPerSec: 50,
-    scrollParent: false,
-    backend: 'WebAudio',
-  });
-
-  // 监听主题变化更新配色
-  const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-  mediaQuery.addEventListener('change', () => updateWaveformColors());
-
-  return wavesurfer;
-}
-
-export function updateWaveformColors() {
-  if (!wavesurfer) return;
-  const c = getThemeColors();
-  try {
-    wavesurfer.setOptions({
-      waveColor: c.wave,
-      progressColor: c.progress,
-      cursorColor: c.cursor,
-    });
-  } catch (e) {
-    // Some versions may not support direct setOptions
-  }
-}
-
-export function ensureAudioContextActive() {
-  if (!wavesurfer) return;
-  const ctx = wavesurfer.media?.audioContext || wavesurfer.options?.audioContext;
-  if (ctx && ctx.state === 'suspended') {
-    ctx.resume().catch(() => {});
-  }
-}
-
-export function loadAudioFile(file) {
-  if (!wavesurfer) return Promise.resolve(0);
-  ensureAudioContextActive();
-  currentAudioBlob = file;
-
-  return new Promise((resolve, reject) => {
-    const onReady = () => {
-      // 保持当前变速与音量设置
-      if (currentPlaybackRate !== 1.0) {
-        wavesurfer.setPlaybackRate(currentPlaybackRate);
-      }
-      wavesurfer.setVolume(isMuted ? 0 : currentVolume);
-      resolve(wavesurfer.getDuration());
-    };
-
-    wavesurfer.once('ready', onReady);
-    wavesurfer.once('error', (err) => reject(err));
-
-    wavesurfer.loadBlob(file).catch(() => {
-      const url = URL.createObjectURL(file);
-      wavesurfer.load(url);
-    });
-  });
-}
+const player = new Audio();
+let peaks = null;
+let source = '';
+let frame;
+const listeners = new Set();
 
 export function getDuration() {
-  return wavesurfer ? (wavesurfer.getDuration() || 0) : 0;
+  return Number.isFinite(player.duration) ? player.duration : 0;
 }
 
-export function getCurrentTime() {
-  return wavesurfer ? (wavesurfer.getCurrentTime() || 0) : 0;
+export function getCurrentTime() { return player.currentTime; }
+export function isPlaying() { return !player.paused; }
+export function onTimeUpdate(cb) { listeners.add(cb); }
+
+function tick() {
+  for (const listener of listeners) listener();
 }
 
-export function isPlaying() {
-  return wavesurfer ? wavesurfer.isPlaying() : false;
+function animate() {
+  tick();
+  if (isPlaying()) frame = requestAnimationFrame(animate);
 }
 
-export function getAudioInfo() {
-  if (!wavesurfer) return null;
-  const buffer = wavesurfer.getDecodedData();
-  if (!buffer) return null;
-  return {
-    duration: buffer.duration,
-    sampleRate: buffer.sampleRate,
-    channels: buffer.numberOfChannels,
-  };
-}
-
-export function seekTo(time, onSettle) {
-  if (!wavesurfer) return 0;
-  ensureAudioContextActive();
-  const dur = wavesurfer.getDuration();
-  const target = dur > 0 ? Math.min(Math.max(0, time), Math.max(0, dur - 0.01)) : 0;
-
-  wavesurfer.setTime(target);
-
-  const actual = wavesurfer.getCurrentTime();
-  if (typeof onSettle === 'function') {
-    onSettle(actual);
-  }
-  return actual;
-}
-
-export function togglePlayback() {
-  if (!wavesurfer) return false;
-  ensureAudioContextActive();
-  wavesurfer.playPause();
-  return wavesurfer.isPlaying();
-}
-
-export function play() {
-  if (!wavesurfer) return;
-  ensureAudioContextActive();
-  wavesurfer.play();
-}
-
-export function pause() {
-  if (!wavesurfer) return;
-  wavesurfer.pause();
-}
-
-export function skipTime(deltaSeconds) {
-  if (!wavesurfer) return 0;
-  const cur = getCurrentTime();
-  const dur = getDuration();
-  const target = Math.max(0, Math.min(dur, cur + deltaSeconds));
-  return seekTo(target);
-}
-
-export function setPlaybackRate(rate) {
-  currentPlaybackRate = Math.max(0.25, Math.min(3.0, rate));
-  if (wavesurfer) {
-    wavesurfer.setPlaybackRate(currentPlaybackRate);
-  }
-  return currentPlaybackRate;
-}
-
-export function getPlaybackRate() {
-  return currentPlaybackRate;
-}
-
-export function setVolume(vol) {
-  currentVolume = Math.max(0, Math.min(1, vol));
-  isMuted = currentVolume === 0;
-  if (wavesurfer) {
-    wavesurfer.setVolume(currentVolume);
-  }
-  return currentVolume;
-}
-
-export function getVolume() {
-  return currentVolume;
-}
-
-export function toggleMute() {
-  if (isMuted) {
-    isMuted = false;
-    currentVolume = previousVolume > 0 ? previousVolume : 1.0;
-  } else {
-    previousVolume = currentVolume;
-    isMuted = true;
-    currentVolume = 0;
-  }
-  if (wavesurfer) {
-    wavesurfer.setVolume(currentVolume);
-  }
-  return isMuted;
-}
-
-export function getMuted() {
-  return isMuted;
-}
-
-export function onTimeUpdate(cb) {
-  if (wavesurfer) wavesurfer.on('timeupdate', cb);
-}
+player.addEventListener('play', () => {
+  cancelAnimationFrame(frame);
+  animate();
+});
+player.addEventListener('pause', () => {
+  cancelAnimationFrame(frame);
+  tick();
+});
+player.addEventListener('seeked', tick);
 
 export function onPlayStateChange(cb) {
-  if (!wavesurfer) return;
-  wavesurfer.on('play', () => cb(true));
-  wavesurfer.on('pause', () => cb(false));
-  wavesurfer.on('finish', () => cb(false));
+  player.addEventListener('play', () => cb(true));
+  player.addEventListener('pause', () => cb(false));
 }
 
-export function destroy() {
-  if (wavesurfer) {
-    try {
-      wavesurfer.destroy();
-    } catch (e) {}
-    wavesurfer = null;
+export function seekTo(time) {
+  if (getDuration()) player.currentTime = Math.max(0, Math.min(time, getDuration()));
+  tick();
+  return player.currentTime;
+}
+
+export function skipTime(delta) { return seekTo(getCurrentTime() + delta); }
+export function setPlaybackRate(rate) { player.defaultPlaybackRate = player.playbackRate = rate; }
+export function pause() { player.pause(); }
+export function play() {
+  if (!getDuration()) return;
+  player.play().catch(err => {
+    if (err.name !== 'AbortError') showToast('无法播放音频，请重新导入', 'error');
+  });
+}
+export function togglePlayback() { isPlaying() ? pause() : play(); }
+
+export async function loadAudioFile(file, onPeaks) {
+  pause();
+  if (source) URL.revokeObjectURL(source);
+  peaks = null;
+  const url = source = URL.createObjectURL(file);
+  await new Promise((resolve, reject) => {
+    player.onloadedmetadata = resolve;
+    player.onerror = reject;
+    player.src = url;
+  });
+  if (source !== url) return;
+  // A packaged offline preview can supply the envelope together with its audio.
+  if (file.wavePeaks instanceof Uint8Array) {
+    peaks = file.wavePeaks;
+    onPeaks();
+    return;
+  }
+  readPeaks(file).then(data => {
+    if (source !== url) return;
+    peaks = data;
+    onPeaks();
+  }).catch(() => {
+    if (source === url) showToast('波形生成失败，仍可播放和编辑', 'warning');
+  });
+}
+
+async function readPeaks(file) {
+  const ctx = new OfflineAudioContext(1, 1, 8000);
+  const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+  const data = new Uint8Array(Math.ceil(buffer.length / 80));
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const samples = buffer.getChannelData(channel);
+    for (let i = 0; i < data.length; i++) {
+      let max = 0;
+      const end = Math.min(samples.length, (i + 1) * 80);
+      for (let j = i * 80; j < end; j++) max = Math.max(max, Math.abs(samples[j]));
+      data[i] = Math.max(data[i], Math.min(255, Math.round(max * 255)));
+    }
+  }
+  return data;
+}
+
+export function drawWave(canvas, start, end) {
+  const ctx = canvas.getContext('2d');
+  const { width, height } = canvas;
+  ctx.clearRect(0, 0, width, height);
+  if (!peaks || end <= start || !Number.isFinite(end)) return;
+  const from = Math.round(start * 100);
+  const count = Math.min(peaks.length, Math.round(end * 100)) - from;
+  if (count <= 0) return;
+  ctx.fillStyle = '#718196';
+  const bars = Math.floor(width / 6);
+  for (let i = 0; i < bars; i++) {
+    let peak = 0;
+    const stop = from + Math.ceil((i + 1) * count / bars);
+    for (let j = from + Math.floor(i * count / bars); j < stop; j++) peak = Math.max(peak, peaks[j]);
+    const h = Math.max(2, Math.round(Math.sqrt(peak / 255) * height));
+    ctx.fillRect(i * 6, (height - h) / 2, 4, h);
   }
 }

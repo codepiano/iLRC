@@ -1,113 +1,59 @@
-/**
- * 纵向歌词时间轴视图与交互引擎
- * 支持拖拽微调时间戳、行内文本编辑、多重快捷操作与平滑自动跟随
- */
-
 import { formatShortTime } from './lrc-parser.js';
+import { boundaries, canMerge, cueEnd, splitLimits } from './segments.js';
+import { drawWave } from './waveform.js';
 
-const PX_PER_SEC = 50;
-const TRACK_PAD = 180;
-const BLOCK_H = 48;
-
-let lastAutoScrollIdx = -1;
-let autoScrollLockedUntil = 0;
-let isAutoScrollLocked = false;
-let selectedLyricId = null;
-
-let mainScrollEl, scrollContentEl, tracksEl, rulerEl, playheadEl;
-let waveformStickyEl, waveformContainerEl, waveformInnerEl, resumeFollowBtn;
+let mainScrollEl, tracksEl, resumeFollowBtn, onAction, observer;
 let duration = 0;
 let lyricsRef = [];
-let onAction = null;
-let gridLayer = null;
 let lyricIdSeed = 1;
-let scrollAnimRaf = 0;
-let dragSuppressUntil = 0;
-
-const REDUCED_MOTION = typeof window.matchMedia === 'function'
-  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let selectedLyricId = null;
+let activeRow, lastFollowed, unlockTimer;
+const rows = new Map();
 
 export function initTracks(opts) {
   mainScrollEl = opts.mainScroll;
-  scrollContentEl = opts.scrollContent;
   tracksEl = opts.tracks;
-  rulerEl = opts.ruler;
   onAction = opts.onAction;
-
-  waveformStickyEl = document.querySelector('.waveform-sticky');
-  waveformContainerEl = document.getElementById('waveform-container');
-  waveformInnerEl = document.getElementById('waveform');
-
-  playheadEl = document.createElement('div');
-  playheadEl.className = 'tracks-playhead';
-
-  gridLayer = document.createElement('div');
-  gridLayer.className = 'grid-layer';
-
-  tracksEl.appendChild(gridLayer);
-  tracksEl.appendChild(playheadEl);
-
-  // 恢复跟随按钮
   resumeFollowBtn = document.getElementById('btn-resume-follow');
-  if (resumeFollowBtn) {
-    resumeFollowBtn.addEventListener('click', () => {
-      unlockAutoScroll();
-      if (onAction) onAction('resumefollow');
-    });
+  resumeFollowBtn.onclick = () => {
+    unlockAutoScroll();
+    onAction('resumefollow');
+  };
+  for (const name of ['wheel', 'touchmove']) {
+    mainScrollEl.addEventListener(name, () => lockAutoScroll(), { passive: true });
   }
-
-  // 首次绘制：未加载资源时显示欢迎面板
+  observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) {
+        paint(target);
+        observer.unobserve(target);
+      }
+    }
+  }, { root: mainScrollEl, rootMargin: '300px' });
   renderTracks([], 0);
-
-  // 点击轨道空白区域快速跳转
-  tracksEl.addEventListener('click', (e) => {
-    if (e.target.closest('.lyric-block') || e.target.closest('.block-btn')) return;
-    seekFromClientY(e.clientY);
-  });
-
-  if (waveformContainerEl) {
-    waveformContainerEl.addEventListener('click', (e) => {
-      seekFromClientY(e.clientY);
-    });
-  }
-
-  // 手动滚动时临时锁定自动跟随
-  if (mainScrollEl) {
-    const onUserScroll = () => {
-      lockAutoScroll(3500);
-    };
-    mainScrollEl.addEventListener('wheel', onUserScroll, { passive: true });
-    mainScrollEl.addEventListener('touchmove', onUserScroll, { passive: true });
-  }
 }
 
-function seekFromClientY(clientY) {
-  const y = clientY - mainScrollEl.getBoundingClientRect().top + mainScrollEl.scrollTop;
-  const t = Math.max(0, y / PX_PER_SEC);
-  if (onAction) onAction('seek', t);
+function paint(canvas) {
+  if (!canvas.isConnected) return;
+  const index = Number(canvas.closest('.lyric-block').dataset.index);
+  if (lyricsRef[index]) drawWave(canvas, lyricsRef[index].time, cueEnd(lyricsRef, index, duration));
+}
+
+export function refreshWaves() {
+  for (const row of rows.values()) observer.observe(row.querySelector('canvas'));
 }
 
 export function renderTracks(lyrics, dur) {
-  for (const lyric of lyrics) {
-    if (!lyric.__id) lyric.__id = lyricIdSeed++;
-  }
+  for (const lyric of lyrics) lyric.__id ??= lyricIdSeed++;
   lyricsRef = lyrics;
   duration = dur;
-  lastAutoScrollIdx = -1;
-  cancelAutoScrollAnim();
-
-  tracksEl.innerHTML = '';
-  tracksEl.appendChild(gridLayer);
-  if (playheadEl) tracksEl.appendChild(playheadEl);
-
-  if (!dur || dur <= 0) {
-    scrollContentEl.style.width = '';
-    scrollContentEl.style.height = '';
-    rulerEl.innerHTML = '';
-    if (waveformStickyEl) waveformStickyEl.style.display = 'none';
-    if (playheadEl) playheadEl.style.display = 'none';
-    tracksEl.style.minHeight = `${Math.max(mainScrollEl.clientHeight, 200)}px`;
-
+  activeRow = lastFollowed = null;
+  if (!lyrics.some(l => l.__id === selectedLyricId)) selectedLyricId = null;
+  if (!lyrics.length) {
+    unlockAutoScroll();
+    observer.disconnect();
+    rows.clear();
+    tracksEl.replaceChildren();
     const emptyWrap = document.createElement('div');
     emptyWrap.className = 'welcome-panel';
     emptyWrap.innerHTML = `
@@ -139,7 +85,7 @@ export function renderTracks(lyrics, dur) {
       </div>
       <div class="welcome-features">
         <div class="welcome-feature"><span class="welcome-feature-dot"></span>音频波形可视化</div>
-        <div class="welcome-feature"><span class="welcome-feature-dot"></span>纵向布局，上下调整</div>
+        <div class="welcome-feature"><span class="welcome-feature-dot"></span>逐句波形，拆分与合并</div>
         <div class="welcome-feature"><span class="welcome-feature-dot"></span>时间戳精准对齐</div>
         <div class="welcome-feature"><span class="welcome-feature-dot"></span>拖拽手柄微调</div>
         <div class="welcome-feature"><span class="welcome-feature-dot"></span>撤销 / 重做</div>
@@ -159,28 +105,56 @@ export function renderTracks(lyrics, dur) {
     return;
   }
 
-  if (waveformStickyEl) waveformStickyEl.style.display = '';
-  if (playheadEl) playheadEl.style.display = '';
-  tracksEl.style.minHeight = '';
-
-  const totalH = Math.max(dur * PX_PER_SEC + TRACK_PAD, mainScrollEl.clientHeight);
-  scrollContentEl.style.width = '100%';
-  scrollContentEl.style.height = `${totalH}px`;
-
-  const stripW = waveformContainerEl ? waveformContainerEl.clientWidth : 80;
-  if (waveformInnerEl) {
-    waveformInnerEl.style.width = `${totalH}px`;
-    waveformInnerEl.style.height = `${stripW}px`;
+  if (!rows.size) {
+    tracksEl.innerHTML = `<div class="track-columns">
+      <span>行号</span><span>开始时间</span><span>波形 · 点击定位</span>
+      <span>歌词 · 双击编辑</span><span>时长</span><span class="action-label">操作</span></div>`;
+    tracksEl.querySelector('.action-label').appendChild(resumeFollowBtn);
+    addFooter();
   }
-
-  renderRuler(totalH);
-  renderGrid(totalH);
-
-  for (let i = 0; i < lyrics.length; i++) {
-    renderBlock(i);
+  const ids = new Set(lyrics.map(l => l.__id));
+  for (const [id, row] of rows) {
+    if (ids.has(id)) continue;
+    observer.unobserve(row.querySelector('canvas'));
+    row.remove();
+    rows.delete(id);
   }
+  let anchor = tracksEl.firstElementChild.nextElementSibling;
+  lyrics.forEach((line, i) => {
+    let row = rows.get(line.__id);
+    if (!row) {
+      row = createRow(line.__id);
+      rows.set(line.__id, row);
+    }
+    if (row !== anchor) tracksEl.insertBefore(row, anchor);
+    anchor = row.nextElementSibling;
+    row.dataset.index = i;
+    row.classList.toggle('selected', selectedLyricId === line.__id);
+    row.classList.remove('active');
+    const end = cueEnd(lyrics, i, duration);
+    const mergeable = canMerge(lyrics, i);
+    if (row.startTime === line.time && row.endTime === end && row.lyricText === line.text &&
+        row.position === i && row.mergeable === mergeable && row.hasAudio === !!dur) return;
+    row.startTime = line.time;
+    row.endTime = end;
+    row.position = i;
+    row.lyricText = line.text;
+    row.mergeable = mergeable;
+    row.hasAudio = !!dur;
+    row.querySelector('.row-number').textContent = i + 1;
+    row.querySelector('.block-time-value').textContent = formatShortTime(line.time);
+    row.querySelector('.block-text').textContent = line.text;
+    row.querySelector('.row-duration').textContent = Number.isFinite(end)
+      ? Math.max(0, end - line.time).toFixed(2) + 's' : '—';
+    row.querySelector('.row-wave').disabled = !dur || end <= line.time;
+    row.querySelector('.block-btn-play').disabled = !dur;
+    row.querySelector('.split').disabled = !splitLimits(line.time, end) || !boundaries(line.text).length;
+    row.querySelector('.merge').disabled = !mergeable;
+    observer.observe(row.querySelector('canvas'));
+  });
+}
 
-  // 在歌词列表末尾追加：网址 + 赞赏按钮
+function addFooter() {
   const footer = document.createElement('div');
   footer.className = 'tracks-footer';
   footer.innerHTML = `
@@ -193,12 +167,6 @@ export function renderTracks(lyrics, dur) {
       <span>支持与打赏</span>
     </button>
   `;
-  // 放置到最后一个歌词块下方的间隙中
-  const lastLyric = lyrics.length ? lyrics[lyrics.length - 1] : null;
-  const footerTop = lastLyric
-    ? (lastLyric.time * PX_PER_SEC) + BLOCK_H + 24
-    : TRACK_PAD * 0.5;
-  footer.style.top = `${footerTop}px`;
   tracksEl.appendChild(footer);
 
   const sponsorBtn = footer.querySelector('#tracks-footer-sponsor');
@@ -209,420 +177,162 @@ export function renderTracks(lyrics, dur) {
   }
 }
 
-function renderBlock(idx) {
-  const lyric = lyricsRef[idx];
-  const el = document.createElement('div');
-  el.className = 'lyric-block';
-  el.title = '点击跳转并停止播放（拖动请使用左侧时间标签）';
-  if (lyric.__id === selectedLyricId) {
-    el.classList.add('selected');
-  }
-  el.dataset.id = lyric.__id;
-  el.dataset.index = idx;
 
-  const top = lyric.time * PX_PER_SEC;
-  el.style.top = `${top}px`;
-
-  // 时间戳标签（已与拖拽手柄合并：显示时间，亦可上下拖动）
-  const timeValue = document.createElement('span');
-  timeValue.className = 'block-time-value';
-  timeValue.textContent = formatShortTime(lyric.time);
-
-  const timeTag = document.createElement('button');
-  timeTag.className = 'block-time';
-  timeTag.title = '点击跳转并停止播放；按住上下拖动调整时间';
-  timeTag.innerHTML = `<svg class="block-time-grip" viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.2"/><circle cx="7" cy="4" r="1.2"/><circle cx="3" cy="8" r="1.2"/><circle cx="7" cy="8" r="1.2"/><circle cx="3" cy="12" r="1.2"/><circle cx="7" cy="12" r="1.2"/></svg>`;
-  timeTag.appendChild(timeValue);
-  el.appendChild(timeTag);
-
-  // 歌词文字内容
-  const txt = document.createElement('span');
-  txt.className = 'block-text';
-  txt.textContent = lyric.text || ' ';
-  txt.title = '双击修改歌词内容';
-  el.appendChild(txt);
-
-  // 悬浮工具栏
-  const actions = document.createElement('div');
-  actions.className = 'block-actions';
-
-  // 播放按钮
-  const playBtn = document.createElement('button');
-  playBtn.className = 'block-btn block-btn-play';
-  playBtn.title = '从此处播放';
-  playBtn.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M4.5 3.2a.5.5 0 0 1 .76-.42l8 4.8a.5.5 0 0 1 0 .84l-8 4.8a.5.5 0 0 1-.76-.42z"/></svg>`;
-  playBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (onAction) onAction('playline', lyric.time);
-  });
-  actions.appendChild(playBtn);
-
-  // -0.1s
-  const minusBtn = document.createElement('button');
-  minusBtn.className = 'block-btn';
-  minusBtn.title = '提前 0.1s';
-  minusBtn.innerHTML = `-0.1`;
-  minusBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const newTime = Math.max(0, Math.round((lyric.time - 0.1) * 100) / 100);
-    if (onAction) onAction('timechange', lyric.__id, newTime, lyric.time);
-  });
-  actions.appendChild(minusBtn);
-
-  // +0.1s
-  const plusBtn = document.createElement('button');
-  plusBtn.className = 'block-btn';
-  plusBtn.title = '延后 0.1s';
-  plusBtn.innerHTML = `+0.1`;
-  plusBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const newTime = Math.max(0, Math.min(duration, Math.round((lyric.time + 0.1) * 100) / 100));
-    if (onAction) onAction('timechange', lyric.__id, newTime, lyric.time);
-  });
-  actions.appendChild(plusBtn);
-
-  // 删除按钮
-  const delBtn = document.createElement('button');
-  delBtn.className = 'block-btn block-btn-del';
-  delBtn.title = '删除此行 (Delete)';
-  delBtn.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 4.5h9M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5.5 6.5v6M8 6.5v6M10.5 6.5v6M4.5 4.5l.8 8.5a1 1 0 0 0 1 .9h3.4a1 1 0 0 0 1-.9l.8-8.5"/></svg>`;
-  delBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (onAction) onAction('delete', lyric.__id);
-  });
-  actions.appendChild(delBtn);
-
-  el.appendChild(actions);
-
-  // 单击：选中该行并跳转（seek 动作会停止播放）
-  el.addEventListener('click', (e) => {
-    if (e.target.closest('.block-btn') || txt.getAttribute('contenteditable') === 'true') return;
-    if (Date.now() < dragSuppressUntil) return;
-    selectBlock(lyric.__id);
-    if (onAction) onAction('seek', lyric.time);
-  });
-
-  // 拖拽逻辑（仅时间标签可拖动；按下即可拖动，未移动时点按仍为跳转）
-  const DRAG_THRESHOLD = 4;
-  let sy0, st, moved = false;
-
-  function startDrag(clientY) {
-    sy0 = clientY;
-    st = lyric.time;
-    moved = false;
-    el.classList.add('pressing');
-    cancelAutoScrollAnim();
-  }
-
-  function moveDrag(clientY) {
-    if (!moved) {
-      moved = true;
-      el.classList.add('dragging');
-      document.body.style.cursor = 'grabbing';
-      lockAutoScroll(5000);
+function createRow(id) {
+  const row = document.createElement('div');
+  row.className = 'lyric-block';
+  row.dataset.id = id;
+  row.innerHTML = `
+    <span class="row-number"></span>
+    <button class="block-time" title="点击跳转，上下拖动微调时间"><svg class="block-time-grip" viewBox="0 0 10 16" width="10" height="16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.2"/><circle cx="7" cy="4" r="1.2"/><circle cx="3" cy="8" r="1.2"/><circle cx="7" cy="8" r="1.2"/><circle cx="3" cy="12" r="1.2"/><circle cx="7" cy="12" r="1.2"/></svg><span class="block-time-value"></span></button>
+    <button class="row-wave" title="点击波形定位，空格播放" aria-label="定位到本句波形">
+      <canvas width="600" height="56"></canvas></button>
+    <span class="block-text" title="双击修改歌词内容"></span>
+    <span class="row-duration"></span>
+    <div class="block-actions">
+      <button class="btn block-btn block-btn-play" data-action="playline" title="从此处播放" aria-label="从此处播放"><svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M4.5 3.2a.5.5 0 0 1 .76-.42l8 4.8a.5.5 0 0 1 0 .84l-8 4.8a.5.5 0 0 1-.76-.42z"/></svg></button>
+      <button class="btn block-btn" data-action="earlier" title="提前 0.1 秒">−0.1</button>
+      <button class="btn block-btn" data-action="later" title="延后 0.1 秒">+0.1</button>
+      <button class="btn block-btn split" data-action="split" title="拆分本句 (Shift + Enter)">拆分</button>
+      <button class="btn block-btn merge" data-action="merge" title="与下一句合并，保留本句起点 (M)">合并下句</button>
+      <button class="btn block-btn block-btn-del" data-action="delete" title="删除此行 (Delete)" aria-label="删除此行"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 4.5h9M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M5.5 6.5v6M8 6.5v6M10.5 6.5v6M4.5 4.5l.8 8.5a1 1 0 0 0 1 .9h3.4a1 1 0 0 0 1-.9l.8-8.5"/></svg></button>
+    </div>`;
+  const txt = row.querySelector('.block-text');
+  const wave = row.querySelector('.row-wave');
+  const tag = row.querySelector('.block-time');
+  let dragged = false;
+  row.onclick = e => {
+    if (txt.isContentEditable || (dragged && e.detail && e.target.closest('.block-time'))) return;
+    const line = lyricsRef[row.dataset.index];
+    selectBlock(id);
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    if (action === 'earlier' || action === 'later') {
+      const adjusted = Math.round(line.time * 100 + (action === 'earlier' ? -10 : 10)) / 100;
+      onAction('timechange', id, Math.min(duration || Infinity, adjusted), line.time);
+    } else if (action === 'playline') {
+      onAction(action, line.time);
+    } else if (action) {
+      onAction(action, id);
+    } else {
+      let time = line.time;
+      if (wave.contains(e.target) && e.detail) {
+        const rect = wave.getBoundingClientRect();
+        time += (e.clientX - rect.left) / rect.width * (row.endTime - line.time);
+      }
+      onAction('seek', time);
     }
-    const dy = clientY - sy0;
-    const raw = Math.max(0, Math.min(duration, st + dy / PX_PER_SEC));
-    const t = Math.round(raw * 100) / 100;
-    lyric.time = t;
-    el.style.top = `${t * PX_PER_SEC}px`;
-    timeValue.textContent = formatShortTime(t);
-    updatePlayhead(t);
-  }
-
-  function endDrag() {
-    el.classList.remove('pressing');
-    el.classList.remove('dragging');
-    document.body.style.cursor = '';
-    if (moved) {
-      // 拖拽后抑制随后的 click，避免误触发"点击跳转"
-      dragSuppressUntil = Date.now() + 350;
-      if (onAction) onAction('dragend', lyric.__id, lyric.time, st);
-    }
-  }
-
-  function bindDrag(triggerEl) {
-    // 触屏拖拽时禁用系统右键菜单，避免打断拖拽
-    triggerEl.addEventListener('contextmenu', (e) => {
-      if (e.pointerType === 'touch') e.preventDefault();
-    });
-
-    // 鼠标拖拽：按下即开始，移动超过阈值才视为拖动；未拖动保持点按跳转
-    triggerEl.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      startDrag(e.clientY);
-
-      const mv = (me) => {
-        if (!moved && Math.abs(me.clientY - sy0) < DRAG_THRESHOLD) return;
-        moveDrag(me.clientY);
-      };
-      const up = () => {
-        endDrag();
-        document.removeEventListener('mousemove', mv);
-        document.removeEventListener('mouseup', up);
-      };
-      document.addEventListener('mousemove', mv);
-      document.addEventListener('mouseup', up);
-    });
-
-    // 触屏拖拽
-    triggerEl.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
-      e.stopPropagation();
-      const t0 = e.touches[0];
-      startDrag(t0.clientY);
-
-      const mv = (te) => {
-        if (te.touches.length !== 1) return;
-        if (!moved && Math.abs(te.touches[0].clientY - sy0) < DRAG_THRESHOLD) return;
-        if (te.cancelable) te.preventDefault();
-        moveDrag(te.touches[0].clientY);
-      };
-      const up = () => {
-        endDrag();
-        triggerEl.removeEventListener('touchmove', mv);
-        triggerEl.removeEventListener('touchend', up);
-        triggerEl.removeEventListener('touchcancel', up);
-      };
-      triggerEl.addEventListener('touchmove', mv, { passive: false });
-      triggerEl.addEventListener('touchend', up);
-      triggerEl.addEventListener('touchcancel', up);
-    }, { passive: true });
-  }
-
-  bindDrag(timeTag);
-
-  // 双击编辑歌词内容
-  txt.addEventListener('dblclick', (e) => {
-    e.stopPropagation();
-    makeEditable(txt, lyric);
-  });
-
-  tracksEl.appendChild(el);
+  };
+  txt.ondblclick = () => {
+    selectBlock(id);
+    editSelectedLyric();
+  };
+  tag.onpointerdown = e => {
+    if (e.button !== 0) return;
+    dragged = false;
+    tag.setPointerCapture(e.pointerId);
+    const origin = row.startTime;
+    let time = origin;
+    const stamp = tag.querySelector('.block-time-value');
+    tag.onpointermove = move => {
+      const dy = move.clientY - e.clientY;
+      if (!dragged && Math.abs(dy) < 4) return;
+      dragged = true;
+      lockAutoScroll();
+      time = Math.max(0, Math.min(duration || Infinity, Math.round(origin * 100 + dy * 2) / 100));
+      stamp.textContent = formatShortTime(time);
+    };
+    tag.onpointerup = tag.onpointercancel = end => {
+      tag.onpointermove = null;
+      if (dragged && end.type === 'pointerup') {
+        selectBlock(id);
+        onAction('dragend', id, time, origin);
+      } else stamp.textContent = formatShortTime(origin);
+    };
+  };
+  return row;
 }
 
 export function selectBlock(id) {
+  rows.get(selectedLyricId)?.classList.remove('selected');
   selectedLyricId = id;
-  tracksEl.querySelectorAll('.lyric-block').forEach(b => {
-    b.classList.toggle('selected', Number(b.dataset.id) === Number(id));
-  });
+  rows.get(id)?.classList.add('selected');
 }
 
 export function getSelectedLyricId() {
-  return selectedLyricId;
+  return selectedLyricId ?? (activeRow ? Number(activeRow.dataset.id) : null);
 }
 
-export function selectNextLyric() {
-  if (lyricsRef.length === 0) return;
-  if (!selectedLyricId) {
-    selectBlock(lyricsRef[0].__id);
-    return;
-  }
-  const idx = lyricsRef.findIndex(l => l.__id === selectedLyricId);
-  if (idx >= 0 && idx < lyricsRef.length - 1) {
-    const next = lyricsRef[idx + 1];
-    selectBlock(next.__id);
-    scrollToTime(next.time);
-  }
+function step(delta) {
+  if (!lyricsRef.length) return;
+  const index = lyricsRef.findIndex(l => l.__id === getSelectedLyricId());
+  const item = lyricsRef[Math.max(0, Math.min(index + delta, lyricsRef.length - 1))];
+  selectBlock(item.__id);
+  rows.get(item.__id).scrollIntoView({ block: 'nearest' });
 }
-
-export function selectPrevLyric() {
-  if (lyricsRef.length === 0) return;
-  if (!selectedLyricId) {
-    selectBlock(lyricsRef[0].__id);
-    return;
-  }
-  const idx = lyricsRef.findIndex(l => l.__id === selectedLyricId);
-  if (idx > 0) {
-    const prev = lyricsRef[idx - 1];
-    selectBlock(prev.__id);
-    scrollToTime(prev.time);
-  }
-}
+export function selectNextLyric() { step(1); }
+export function selectPrevLyric() { step(-1); }
 
 export function editSelectedLyric() {
-  if (!selectedLyricId) return;
-  const block = tracksEl.querySelector(`.lyric-block[data-id="${selectedLyricId}"]`);
-  if (!block) return;
-  const txt = block.querySelector('.block-text');
-  const lyric = lyricsRef.find(l => l.__id === selectedLyricId);
-  if (txt && lyric) {
-    makeEditable(txt, lyric);
-  }
-}
-
-function makeEditable(txtEl, lyric) {
-  txtEl.contentEditable = 'true';
-  txtEl.focus();
-
-  const r = document.createRange();
-  r.selectNodeContents(txtEl);
-  const s = window.getSelection();
-  s.removeAllRanges();
-  s.addRange(r);
-
-  let isComposing = false;
-  const onCompStart = () => { isComposing = true; };
-  const onCompEnd = () => { isComposing = false; };
-
-  txtEl.addEventListener('compositionstart', onCompStart);
-  txtEl.addEventListener('compositionend', onCompEnd);
-
-  const done = () => {
-    txtEl.contentEditable = 'false';
-    txtEl.removeEventListener('compositionstart', onCompStart);
-    txtEl.removeEventListener('compositionend', onCompEnd);
-    const newText = txtEl.textContent.trim();
-    if (newText !== lyric.text) {
-      lyric.text = newText;
-      if (onAction) onAction('textchange', lyric.__id, lyric.text);
-    }
+  const id = getSelectedLyricId();
+  const txt = rows.get(id)?.querySelector('.block-text');
+  if (!txt || txt.isContentEditable) return;
+  selectBlock(id);
+  const original = txt.textContent;
+  txt.contentEditable = 'plaintext-only';
+  txt.focus();
+  window.getSelection().selectAllChildren(txt);
+  txt.onblur = () => {
+    txt.contentEditable = 'false';
+    const text = txt.textContent.replace(/[\r\n]+/g, ' ').trim();
+    txt.textContent = text;
+    if (text !== original) onAction('textchange', id, text);
   };
-
-  txtEl.addEventListener('blur', done, { once: true });
-  txtEl.addEventListener('keydown', (ke) => {
-    if (ke.key === 'Enter' && !isComposing && !ke.shiftKey) {
-      ke.preventDefault();
-      txtEl.blur();
-    } else if (ke.key === 'Escape') {
-      txtEl.textContent = lyric.text;
-      txtEl.blur();
-    }
-  });
-}
-
-function renderGrid(totalH) {
-  gridLayer.innerHTML = '';
-  const step = duration > 300 ? 30 : duration > 120 ? 10 : duration > 60 ? 5 : 2;
-
-  for (let t = 0; t <= duration; t += step) {
-    const line = document.createElement('div');
-    line.className = 'grid-line';
-    line.style.top = `${t * PX_PER_SEC}px`;
-    gridLayer.appendChild(line);
-  }
-}
-
-function renderRuler(totalH) {
-  rulerEl.innerHTML = '';
-  const step = duration > 300 ? 30 : duration > 120 ? 10 : duration > 60 ? 5 : 2;
-
-  for (let t = 0; t <= duration; t += step) {
-    const m = document.createElement('div');
-    m.className = 'time-marker';
-    m.style.top = `${t * PX_PER_SEC}px`;
-
-    const s = document.createElement('span');
-    s.textContent = formatShortTime(t);
-    m.appendChild(s);
-    rulerEl.appendChild(m);
-  }
+  txt.onkeydown = e => {
+    if (e.isComposing || !['Enter','Escape'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const offset = window.getSelection().focusOffset;
+    if (e.key === 'Escape') txt.textContent = original;
+    txt.blur();
+    if (e.shiftKey && e.key === 'Enter') onAction('split', id, offset);
+  };
 }
 
 export function updatePlayhead(time) {
-  const y = time * PX_PER_SEC;
-  if (playheadEl) playheadEl.style.top = `${y}px`;
-
-  const waveformProgress = document.getElementById('waveform-progress');
-  if (waveformProgress) waveformProgress.style.top = `${y}px`;
-}
-
-function cancelAutoScrollAnim() {
-  if (scrollAnimRaf) {
-    cancelAnimationFrame(scrollAnimRaf);
-    scrollAnimRaf = 0;
-  }
-}
-
-function smoothScrollTo(target) {
-  const el = mainScrollEl;
-  if (!el) return;
-  const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
-  target = Math.min(Math.max(0, target), maxTop);
-
-  cancelAutoScrollAnim();
-  const from = el.scrollTop;
-  const dist = target - from;
-  if (Math.abs(dist) < 1) return;
-
-  if (REDUCED_MOTION) {
-    el.scrollTop = target;
-    return;
-  }
-
-  const dur = Math.min(800, Math.max(350, Math.abs(dist) * 0.4));
-  const t0 = performance.now();
-  const ease = (t) => 1 - Math.pow(1 - t, 3);
-
-  const step = (now) => {
-    const p = Math.min(1, (now - t0) / dur);
-    el.scrollTop = from + dist * ease(p);
-    scrollAnimRaf = p < 1 ? requestAnimationFrame(step) : 0;
-  };
-  scrollAnimRaf = requestAnimationFrame(step);
-}
-
-export function lockAutoScroll(ms = 3500) {
-  autoScrollLockedUntil = Date.now() + ms;
-  isAutoScrollLocked = true;
-  updateResumeFollowState();
-  cancelAutoScrollAnim();
-}
-
-export function unlockAutoScroll() {
-  autoScrollLockedUntil = 0;
-  isAutoScrollLocked = false;
-  updateResumeFollowState();
-}
-
-function updateResumeFollowState() {
-  if (!resumeFollowBtn) return;
-  const locked = Date.now() < autoScrollLockedUntil;
-  resumeFollowBtn.classList.toggle('visible', locked);
-}
-
-export function autoScroll(time, force = false) {
-  if (!mainScrollEl) return;
-  if (!force && Date.now() < autoScrollLockedUntil) {
-    updateResumeFollowState();
-    return;
-  }
-  if (Date.now() >= autoScrollLockedUntil) {
-    isAutoScrollLocked = false;
-    updateResumeFollowState();
-  }
-
-  const idx = findActiveIdx(time);
-  if (idx < 0) return;
-  if (!force && idx === lastAutoScrollIdx) return;
-  lastAutoScrollIdx = idx;
-
-  const blockTop = lyricsRef[idx].time * PX_PER_SEC;
-  const ch = mainScrollEl.clientHeight;
-  smoothScrollTo(Math.max(0, blockTop + BLOCK_H / 2 - ch / 2));
-}
-
-export function scrollToTime(time) {
-  if (!mainScrollEl) return;
-  const y = time * PX_PER_SEC;
-  const ch = mainScrollEl.clientHeight;
-  smoothScrollTo(Math.max(0, y + BLOCK_H / 2 - ch / 2));
-}
-
-function findActiveIdx(time) {
-  let idx = -1;
-  for (let i = lyricsRef.length - 1; i >= 0; i--) {
-    if (time >= lyricsRef[i].time) {
-      idx = i;
-      break;
-    }
-  }
-  return idx;
+  if (!activeRow) return;
+  const length = activeRow.endTime - activeRow.startTime;
+  const fraction = length > 0 ? Math.min(1, Math.max(0, (time - activeRow.startTime) / length)) : 0;
+  activeRow.style.setProperty('--position', fraction * 100 + '%');
 }
 
 export function highlightBlock(idx) {
-  tracksEl.querySelectorAll('.lyric-block').forEach(b => {
-    b.classList.toggle('active', parseInt(b.dataset.index, 10) === idx);
-  });
+  activeRow?.classList.remove('active');
+  activeRow = rows.get(lyricsRef[idx]?.__id);
+  activeRow?.classList.add('active');
+}
+
+export function lockAutoScroll(ms = 3500) {
+  clearTimeout(unlockTimer);
+  resumeFollowBtn.classList.add('visible');
+  unlockTimer = setTimeout(unlockAutoScroll, ms);
+}
+
+export function unlockAutoScroll() {
+  clearTimeout(unlockTimer);
+  unlockTimer = null;
+  resumeFollowBtn.classList.remove('visible');
+  lastFollowed = null;
+}
+
+export function autoScroll(time, force = false) {
+  if (!force && (unlockTimer || activeRow === lastFollowed || document.activeElement.isContentEditable)) return;
+  lastFollowed = activeRow;
+  scrollToTime(time);
+}
+
+export function scrollToTime(time) {
+  const line = lyricsRef.findLast(l => l.time <= time);
+  const row = rows.get(line?.__id);
+  if (row) mainScrollEl.scrollTop = row.offsetTop - (mainScrollEl.clientHeight - row.offsetHeight) / 2;
+  else mainScrollEl.scrollTop = 0;
 }

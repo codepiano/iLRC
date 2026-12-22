@@ -25,7 +25,7 @@ export function showToast(message, type = 'info', duration = 2500) {
     <span class="toast-msg">${escapeHtml(message)}</span>
   `;
 
-  container.appendChild(toast);
+  container.replaceChildren(toast);
 
   // Trigger entry animation
   requestAnimationFrame(() => {

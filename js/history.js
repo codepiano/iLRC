@@ -59,7 +59,7 @@ export class HistoryManager {
     return {
       lyrics: JSON.parse(JSON.stringify(prev.lyrics)),
       meta: { ...prev.meta },
-      description: prev.description
+      description: current.description
     };
   }
 
